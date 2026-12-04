@@ -51,12 +51,41 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
-Create the name of the service account to use
+Name of the Secret containing serverPassword, superUserPassword and registerPassword
 */}}
-{{- define "mumble-server.serviceAccountName" -}}
-{{- if .Values.serviceAccount.create }}
-{{- default (include "mumble-server.fullname" .) .Values.serviceAccount.name }}
+{{- define "mumble-server.secretName" -}}
+{{- .Values.config.existingSecret | default (include "mumble-server.fullname" .) }}
+{{- end }}
+
+{{/*
+Returns "true" if TLS is enabled, empty string otherwise
+*/}}
+{{- define "mumble-server.tlsEnabled" -}}
+{{- if or .Values.tlsCertificate.existingSecret.use .Values.tlsCertificate.certManager.create }}true{{ end }}
+{{- end }}
+
+{{/*
+Name of the Secret containing the TLS certificate
+*/}}
+{{- define "mumble-server.tlsSecretName" -}}
+{{- if .Values.tlsCertificate.existingSecret.use }}
+{{- .Values.tlsCertificate.existingSecret.name }}
 {{- else }}
-{{- default "default" .Values.serviceAccount.name }}
+{{- printf "%s-tls" (include "mumble-server.fullname" .) }}
+{{- end }}
+{{- end }}
+
+{{/*
+Validate values
+*/}}
+{{- define "mumble-server.validateValues" -}}
+{{- if and .Values.tlsCertificate.existingSecret.use .Values.tlsCertificate.certManager.create }}
+{{- fail "tlsCertificate.existingSecret.use and tlsCertificate.certManager.create are mutually exclusive, enable only one of them" }}
+{{- end }}
+{{- if and .Values.tlsCertificate.existingSecret.use (not .Values.tlsCertificate.existingSecret.name) }}
+{{- fail "tlsCertificate.existingSecret.name is required when tlsCertificate.existingSecret.use is true" }}
+{{- end }}
+{{- if and .Values.tlsCertificate.certManager.create (not .Values.tlsCertificate.certManager.issuerRef.name) }}
+{{- fail "tlsCertificate.certManager.issuerRef.name is required when tlsCertificate.certManager.create is true" }}
 {{- end }}
 {{- end }}

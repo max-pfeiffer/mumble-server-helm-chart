@@ -21,7 +21,7 @@ Mumble server {{ .Chart.AppVersion }} has been deployed as release "{{ .Release.
 {{- end }}
 
 2. Get the SuperUser password:
-   kubectl get secret --namespace {{ .Release.Namespace }} {{ .Values.config.existingSecret | default (include "mumble-server.fullname" .) }} -o jsonpath="{.data.superUserPassword}" | base64 -d; echo
+   kubectl get secret --namespace {{ .Release.Namespace }} {{ include "mumble-server.secretName" . }} -o jsonpath="{.data.superUserPassword}" | base64 -d; echo
 {{- if and (not .Values.config.existingSecret) (not .Values.config.superUserPassword) }}
    (This password was generated randomly because config.superUserPassword is empty.)
 {{- end }}

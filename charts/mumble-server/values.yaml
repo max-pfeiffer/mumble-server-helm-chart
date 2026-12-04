@@ -67,18 +67,46 @@ resources: {}
   #   cpu: 100m
   #   memory: 128Mi
 
-# Additional volumes on the output Deployment definition.
+# Additional volumes on the StatefulSet.
 volumes: []
   # - name: foo
   #   secret:
   #     secretName: mysecret
   #     optional: false
 
-# Additional volumeMounts on the output Deployment definition.
+# Additional volumeMounts for the Mumble server container.
 volumeMounts: []
   # - name: foo
   #   mountPath: "/etc/foo"
   #   readOnly: true
+
+# Persistent storage for the SQLite database and the generated server configuration.
+# Note: Kubernetes does not allow changing volumeClaimTemplates of an existing StatefulSet. Changing
+# enabled, existingClaim, size, storageClassName, accessModes or annotations after installation requires
+# deleting the StatefulSet with "kubectl delete statefulset --cascade=orphan <name>" before upgrading.
+persistence:
+  # If false, an emptyDir is used and all data is lost when the pod is deleted.
+  enabled: true
+  # Use an existing PersistentVolumeClaim instead of creating one.
+  existingClaim: ""
+  size: 1Gi
+  # Uses the cluster's default StorageClass if empty.
+  storageClassName: ""
+  accessModes:
+    - ReadWriteOnce
+  annotations: {}
+  # What happens to the PersistentVolumeClaim when the StatefulSet is deleted or scaled down, e.g.:
+  #   whenDeleted: Retain
+  #   whenScaled: Retain
+  # See: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention
+  retentionPolicy: {}
+
+# Mumble reads the TLS certificate only on startup, so it does not pick up certificates renewed by
+# cert-manager. When enabled, this adds an annotation for Reloader (https://github.com/stakater/Reloader),
+# which then restarts the pod when the TLS Secret or config.existingSecret changes.
+# Reloader needs to be installed in the cluster.
+reloader:
+  enabled: false
 
 # Optional init container which runs as root (with only the CHOWN, DAC_OVERRIDE and FOWNER capabilities)
 # and changes ownership of the data volume to the user configured in securityContext.
@@ -139,5 +167,5 @@ config:
   registerLocation: ""
   # Name of an existing secret containing serverPassword, superUserPassword and registerPassword.
   # If this is set, serverPassword, superUserPassword and registerPassword in values.yaml will be ignored.
+  # The keys serverPassword (may be empty) and superUserPassword are required, registerPassword is optional.
   existingSecret: ""
-  volumeStorageSize: 1Gi

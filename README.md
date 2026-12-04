@@ -39,6 +39,19 @@ This release contains breaking changes:
 * **`service.externalTrafficPolicy` now defaults to `Local`** for service types `LoadBalancer` and `NodePort`.
   This preserves client source IPs, which Mumble needs for IP bans. Traffic is then only accepted on the node
   running the pod; set it to `Cluster` if your load balancer setup does not support this.
+* **`config.volumeStorageSize` moved to `persistence.size`.** The new `persistence` block also supports
+  `storageClassName`, `accessModes`, `annotations`, `existingClaim` and `retentionPolicy`. Kubernetes does not
+  allow changing these on an existing StatefulSet, see the comment in `values.yaml`.
+* **Enabling both `tlsCertificate.existingSecret.use` and `tlsCertificate.certManager.create` now fails** instead
+  of silently using the existing Secret.
+* **The public server registration settings (`config.register*`) are only applied if `config.registerName` is
+  set.**
+
+## TLS Certificate Renewal
+Mumble server reads the TLS certificate only on startup, so it does not pick up a certificate renewed by
+cert-manager. If [Reloader](https://github.com/stakater/Reloader) is installed in your cluster, set
+`reloader.enabled: true` and the pod is restarted when the TLS Secret (or `config.existingSecret`) changes.
+Otherwise, restart the pod after each renewal yourself.
 
 ## Additional Information Sources
 * [Mumble Docker Image](https://github.com/mumble-voip/mumble-docker)
