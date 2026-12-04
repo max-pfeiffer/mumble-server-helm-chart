@@ -25,6 +25,78 @@ extraEnv:
     value: "30"
 ```
 
+## PostgreSQL
+SQLite is the default database and is recommended by the Mumble project. Alternatively, Mumble can use an
+existing PostgreSQL database, the chart does not deploy PostgreSQL itself. The database must exist with UTF8
+encoding, and the user must be allowed to create tables (e.g. own the database). Mumble creates the tables on
+startup. Running more than one Mumble server on the same database is not supported.
+
+Example with a [CloudNativePG](https://cloudnative-pg.io/) cluster, which creates the database, the user and the
+Secret `mumble-db-app` with its password:
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: mumble-db
+spec:
+  instances: 1
+  storage:
+    size: 1Gi
+  bootstrap:
+    initdb:
+      database: mumble
+      owner: mumble
+```
+```yaml
+database:
+  type: postgresql
+  postgresql:
+    host: mumble-db-rw
+    existingSecret: mumble-db-app
+    sslMode: require
+# All data is stored in PostgreSQL, the data volume only holds the configuration generated on startup
+persistence:
+  enabled: false
+```
+Mumble does not reconnect to the database. When the database connection drops (restart, upgrade or failover of
+PostgreSQL), Mumble exits and Kubernetes restarts it, so all clients are disconnected and need to reconnect.
+No data is lost. If PostgreSQL is unavailable for longer, Kubernetes increases the delay between restarts up
+to 5 minutes, so Mumble may come back a few minutes after the database. Running PostgreSQL with several
+instances (e.g. `instances: 3` with CloudNativePG) keeps the interruption short. Note that a CloudNativePG
+instance first waits up to 3 minutes (`smartShutdownTimeout`) for Mumble to disconnect when it is shut down.
+
+To also verify the certificate of the PostgreSQL server (`sslMode: verify-full`), mount the CA certificate,
+CloudNativePG stores it in the Secret `<cluster>-ca`:
+```yaml
+database:
+  type: postgresql
+  postgresql:
+    host: mumble-db-rw
+    existingSecret: mumble-db-app
+    sslMode: verify-full
+volumes:
+  - name: postgresql-ca
+    secret:
+      secretName: mumble-db-ca
+      items:
+        - key: ca.crt
+          path: ca.crt
+volumeMounts:
+  - name: postgresql-ca
+    mountPath: /mumble/postgresql-ca
+    readOnly: true
+extraEnv:
+  - name: PGSSLROOTCERT
+    value: /mumble/postgresql-ca/ca.crt
+```
+
+Switching an existing installation from SQLite to PostgreSQL does not migrate the data, Mumble 1.5 has no tool
+for this. Mumble starts with an empty database: users, channels and ACLs are gone, and a new server certificate
+is generated, so clients show a certificate warning. The SQLite database stays on the data volume. Changing
+`persistence.enabled` at the same time requires deleting the StatefulSet with
+`kubectl delete statefulset --cascade=orphan <name>` before upgrading, as Kubernetes does not allow changing
+the volume configuration of an existing StatefulSet.
+
 ## TLS Certificate Renewal
 Mumble server reads the TLS certificate only on startup, so it does not pick up a certificate renewed by
 cert-manager. If [Reloader](https://github.com/stakater/Reloader) is installed in your cluster, set
@@ -33,6 +105,10 @@ and ConfigMaps/Secrets referenced in `extraEnvFrom`).
 Otherwise, restart the pod after each renewal yourself.
 
 ## Upgrading
+
+### To 1.0.0
+No breaking changes and no manual steps when upgrading from 0.3.0. When upgrading from an older version, read
+the notes for 0.3.0 below first.
 
 ### To 0.3.0
 This release contains breaking changes:

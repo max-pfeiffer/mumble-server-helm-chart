@@ -1,8 +1,8 @@
 # mumble-server
 
-![Version: 0.3.0](https://img.shields.io/badge/Version-0.3.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v1.5.857](https://img.shields.io/badge/AppVersion-v1.5.857-informational?style=flat-square)
+![Version: 1.0.0](https://img.shields.io/badge/Version-1.0.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v1.5.939](https://img.shields.io/badge/AppVersion-v1.5.939-informational?style=flat-square)
 
-Mumble server, a low-latency, high quality voice chat server, running as StatefulSet with SQLite database.
+Mumble server, a low-latency, high quality voice chat server, running as StatefulSet with SQLite or PostgreSQL database.
 
 **Homepage:** <https://github.com/max-pfeiffer/mumble-server-helm-chart>
 
@@ -51,6 +51,15 @@ Kubernetes: `>=1.27.0-0`
 | config.users | string | `"100"` | Maximum number of concurrent users |
 | config.verboseLogging | string | `"false"` | Verbose logging of the Mumble server |
 | config.welcomeText | string | `"Hello!"` | Welcome message shown to users when they connect, can contain HTML |
+| database.postgresql.database | string | `"mumble"` | Name of the database. It needs to exist with UTF8 encoding, Mumble creates the tables on startup. |
+| database.postgresql.existingSecret | string | `""` | Name of an existing Secret with the password of the database user, e.g. the `<cluster>-app` Secret of a CloudNativePG cluster |
+| database.postgresql.existingSecretPasswordKey | string | `"password"` | Key of the password in `existingSecret` |
+| database.postgresql.host | string | `""` | Hostname of the PostgreSQL server, e.g. `<cluster>-rw` for a CloudNativePG cluster. Required for `postgresql`. |
+| database.postgresql.password | string | `""` | Password of the database user, stored in a Secret created by the chart. Ignored if `existingSecret` is set. |
+| database.postgresql.port | int | `5432` | Port of the PostgreSQL server |
+| database.postgresql.sslMode | string | `""` | SSL mode of the connection (`disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full`), sets the libpq environment variable `PGSSLMODE`. Uses the libpq default `prefer` if empty. `verify-ca` and `verify-full` need the CA certificate of the server: mount it with `volumes` and `volumeMounts` and set its path with the environment variable `PGSSLROOTCERT` in `extraEnv`, see the example in the chart repository. |
+| database.postgresql.username | string | `"mumble"` | Database user. The user needs to be allowed to create tables, e.g. by owning the database. |
+| database.type | string | `"sqlite"` | Database type: `sqlite` or `postgresql` |
 | extraEnv | list | `[]` | Additional environment variables for the Mumble server container. Any setting from mumble-server.ini can be configured with an environment variable `MUMBLE_CONFIG_<SETTING>`, see: https://github.com/mumble-voip/mumble-docker#configuration. Variables which the chart already sets from other values (e.g. `MUMBLE_CONFIG_PORT`) are rejected. Note that the Mumble Docker image ignores case and underscores in the setting name, e.g. `MUMBLE_CONFIG_SERVERPASSWORD` is the same setting as `MUMBLE_CONFIG_SERVER_PASSWORD`. |
 | extraEnvFrom | list | `[]` | Additional environment variables from ConfigMaps or Secrets for the Mumble server container. Variables set by the chart or in `extraEnv` take precedence over variables from `extraEnvFrom`, so settings which have a dedicated value (e.g. `config.port`) cannot be overridden here. Unlike `extraEnv`, the chart cannot check the keys of these ConfigMaps and Secrets, so make sure they don't contain such settings. With `reloader.enabled`, the pod is restarted when one of these ConfigMaps or Secrets changes. |
 | fullnameOverride | string | `""` | Overrides the full name of the resources |
@@ -63,6 +72,7 @@ Kubernetes: `>=1.27.0-0`
 | initChownData.image.repository | string | `"alpine"` | Init container image repository |
 | initChownData.image.tag | string | `"3.23"` | Init container image tag |
 | initChownData.resources | object | `{}` | Resources for the init container |
+| livenessProbe | object | `{"failureThreshold":3,"periodSeconds":60,"tcpSocket":{"port":"mumble-tcp"}}` | Liveness probe, restarts the container after 3 failed checks (about 3 minutes) |
 | nameOverride | string | `""` | Overrides the chart name |
 | nodeSelector | object | `{}` | Node selector for the pod |
 | persistence.accessModes | list | `["ReadWriteOnce"]` | Access modes of the PersistentVolumeClaim |
@@ -75,6 +85,7 @@ Kubernetes: `>=1.27.0-0`
 | podAnnotations | object | `{}` | Annotations for the pod |
 | podLabels | object | `{}` | Labels for the pod |
 | podSecurityContext | object | `{"fsGroup":10000,"fsGroupChangePolicy":"OnRootMismatch"}` | Security context for the pod |
+| readinessProbe | object | `{"failureThreshold":2,"periodSeconds":30,"tcpSocket":{"port":"mumble-tcp"}}` | Readiness probe |
 | reloader.enabled | bool | `false` | Add annotations for [Reloader](https://github.com/stakater/Reloader), which then restarts the pod when the TLS Secret, `config.existingSecret` or a ConfigMap/Secret referenced in `extraEnvFrom` changes. Mumble reads the TLS certificate only on startup, so it does not pick up certificates renewed by cert-manager otherwise. Reloader needs to be installed in the cluster. |
 | resources | object | `{"requests":{"cpu":"50m","memory":"64Mi"}}` | Resources for the Mumble server container. The requests make sure the pod is not evicted first under node pressure (QoS class Burstable instead of BestEffort). A CPU limit is not set on purpose, CPU throttling causes audio dropouts. Increase the requests for servers with many concurrent users. |
 | securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"runAsGroup":10000,"runAsNonRoot":true,"runAsUser":10000,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context for the Mumble server container |
@@ -86,6 +97,7 @@ Kubernetes: `>=1.27.0-0`
 | service.metadata.labels | object | `{}` | Additional labels for the Service |
 | service.port | int | `64738` | Service port for TCP and UDP |
 | service.type | string | `"LoadBalancer"` | Service type: `LoadBalancer`, `NodePort` or `ClusterIP` |
+| startupProbe | object | `{"failureThreshold":30,"periodSeconds":2,"tcpSocket":{"port":"mumble-tcp"}}` | Startup probe, see: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/ |
 | tlsCertificate.certManager.create | bool | `false` | Create a TLS certificate and Secret using cert-manager |
 | tlsCertificate.certManager.dnsNames | list | `[]` | DNS names of the certificate, at least one is required |
 | tlsCertificate.certManager.issuerRef.group | string | `cert-manager.io` | Group of the cert-manager issuer, only needed for external issuers |

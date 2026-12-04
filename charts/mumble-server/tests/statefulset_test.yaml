@@ -365,3 +365,156 @@ tests:
             - CHOWN
             - DAC_OVERRIDE
             - FOWNER
+
+  - it: renders infrequent probes by default to keep the log readable
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe
+          value:
+            tcpSocket:
+              port: mumble-tcp
+            periodSeconds: 2
+            failureThreshold: 30
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.periodSeconds
+          value: 30
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.periodSeconds
+          value: 60
+
+  - it: allows overriding and disabling probes
+    set:
+      livenessProbe.periodSeconds: 120
+      startupProbe: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            tcpSocket:
+              port: mumble-tcp
+            periodSeconds: 120
+            failureThreshold: 3
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe
+
+  - it: uses SQLite by default
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_DB_DRIVER
+            value: QSQLITE
+      # Mumble 1.6 refuses to start with SQLite if a database host, user or password is set
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_DB_HOST
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_DB_USERNAME
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_DB_PASSWORD
+          any: true
+
+  - it: configures PostgreSQL with a password from values
+    set:
+      database.type: postgresql
+      database.postgresql.host: mumble-db-rw
+      database.postgresql.password: secret
+      database.postgresql.sslMode: require
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_DB_DRIVER
+            value: QPSQL
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_DATABASE
+            value: mumble
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_DB_HOST
+            value: mumble-db-rw
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_DB_PORT
+            value: "5432"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_DB_USERNAME
+            value: mumble
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_DB_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: test-mumble-server-postgresql
+                key: password
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PGSSLMODE
+            value: require
+      - isNotNullOrEmpty:
+          path: spec.template.metadata.annotations["checksum/postgresql-secret"]
+
+  - it: configures PostgreSQL with an existing Secret
+    set:
+      database.type: postgresql
+      database.postgresql.host: mumble-db-rw
+      database.postgresql.existingSecret: mumble-db-app
+      database.postgresql.existingSecretPasswordKey: pw
+      reloader.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_DB_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: mumble-db-app
+                key: pw
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/postgresql-secret"]
+      - equal:
+          path: metadata.annotations["secret.reloader.stakater.com/reload"]
+          value: mumble-db-app
+
+  - it: requires a PostgreSQL host
+    set:
+      database.type: postgresql
+      database.postgresql.password: secret
+    asserts:
+      - failedTemplate:
+          errorPattern: database.postgresql.host is required
+
+  - it: requires a PostgreSQL password or existing Secret
+    set:
+      database.type: postgresql
+      database.postgresql.host: mumble-db-rw
+    asserts:
+      - failedTemplate:
+          errorPattern: database.postgresql.password or database.postgresql.existingSecret is required
+
+  - it: rejects database settings in extraEnv
+    set:
+      database.type: postgresql
+      database.postgresql.host: mumble-db-rw
+      database.postgresql.password: secret
+      extraEnv:
+        - name: MUMBLE_CONFIG_DBHOST
+          value: other
+    asserts:
+      - failedTemplate:
+          errorPattern: MUMBLE_CONFIG_DBHOST is already set by the chart

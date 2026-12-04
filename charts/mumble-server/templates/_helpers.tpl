@@ -76,6 +76,31 @@ Name of the Secret containing the TLS certificate
 {{- end }}
 
 {{/*
+Returns "true" if PostgreSQL is used as database, empty string otherwise
+*/}}
+{{- define "mumble-server.postgresqlEnabled" -}}
+{{- if eq .Values.database.type "postgresql" }}true{{ end }}
+{{- end }}
+
+{{/*
+Name of the Secret containing the PostgreSQL password
+*/}}
+{{- define "mumble-server.postgresqlSecretName" -}}
+{{- .Values.database.postgresql.existingSecret | default (printf "%s-postgresql" (include "mumble-server.fullname" .)) }}
+{{- end }}
+
+{{/*
+Key of the PostgreSQL password in the Secret
+*/}}
+{{- define "mumble-server.postgresqlSecretKey" -}}
+{{- if .Values.database.postgresql.existingSecret }}
+{{- .Values.database.postgresql.existingSecretPasswordKey }}
+{{- else -}}
+password
+{{- end }}
+{{- end }}
+
+{{/*
 Normalizes an environment variable name the same way as the entrypoint of the Mumble Docker image:
 for MUMBLE_CONFIG_* variables, the setting name is case-insensitive and underscores are ignored,
 e.g. MUMBLE_CONFIG_SERVER_PASSWORD and MUMBLE_CONFIG_serverpassword set the same setting.
@@ -102,6 +127,12 @@ Names of the environment variables set by the chart, which must not be set again
 {{- if include "mumble-server.tlsEnabled" . }}
 {{- $names = concat $names (list "MUMBLE_CONFIG_SSL_CERT" "MUMBLE_CONFIG_SSL_KEY") }}
 {{- end }}
+{{- if include "mumble-server.postgresqlEnabled" . }}
+{{- $names = concat $names (list "MUMBLE_CONFIG_DATABASE" "MUMBLE_CONFIG_DB_HOST" "MUMBLE_CONFIG_DB_PORT" "MUMBLE_CONFIG_DB_USERNAME" "MUMBLE_CONFIG_DB_PASSWORD") }}
+{{- if .Values.database.postgresql.sslMode }}
+{{- $names = append $names "PGSSLMODE" }}
+{{- end }}
+{{- end }}
 {{- $normalized := list }}
 {{- range $names }}
 {{- $normalized = append $normalized (include "mumble-server.normalizeEnvName" .) }}
@@ -127,6 +158,14 @@ Validate values
 {{- end }}
 {{- if and .Values.tlsCertificate.certManager.create (not .Values.tlsCertificate.certManager.dnsNames) }}
 {{- fail "tlsCertificate.certManager.dnsNames must contain at least one DNS name when tlsCertificate.certManager.create is true" }}
+{{- end }}
+{{- if include "mumble-server.postgresqlEnabled" . }}
+{{- if not .Values.database.postgresql.host }}
+{{- fail "database.postgresql.host is required when database.type is postgresql" }}
+{{- end }}
+{{- if not (or .Values.database.postgresql.existingSecret .Values.database.postgresql.password) }}
+{{- fail "database.postgresql.password or database.postgresql.existingSecret is required when database.type is postgresql" }}
+{{- end }}
 {{- end }}
 {{- $reserved := include "mumble-server.reservedEnvNames" . | fromJsonArray }}
 {{- $seen := list }}
