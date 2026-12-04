@@ -63,6 +63,7 @@ Kubernetes: `>=1.27.0-0`
 | initChownData.image.repository | string | `"alpine"` | Init container image repository |
 | initChownData.image.tag | string | `"3.23"` | Init container image tag |
 | initChownData.resources | object | `{}` | Resources for the init container |
+| livenessProbe | object | `{"failureThreshold":3,"periodSeconds":60,"tcpSocket":{"port":"mumble-tcp"}}` | Liveness probe, restarts the container after 3 failed checks (about 3 minutes) |
 | nameOverride | string | `""` | Overrides the chart name |
 | nodeSelector | object | `{}` | Node selector for the pod |
 | persistence.accessModes | list | `["ReadWriteOnce"]` | Access modes of the PersistentVolumeClaim |
@@ -75,6 +76,7 @@ Kubernetes: `>=1.27.0-0`
 | podAnnotations | object | `{}` | Annotations for the pod |
 | podLabels | object | `{}` | Labels for the pod |
 | podSecurityContext | object | `{"fsGroup":10000,"fsGroupChangePolicy":"OnRootMismatch"}` | Security context for the pod |
+| readinessProbe | object | `{"failureThreshold":2,"periodSeconds":30,"tcpSocket":{"port":"mumble-tcp"}}` | Readiness probe |
 | reloader.enabled | bool | `false` | Add annotations for [Reloader](https://github.com/stakater/Reloader), which then restarts the pod when the TLS Secret, `config.existingSecret` or a ConfigMap/Secret referenced in `extraEnvFrom` changes. Mumble reads the TLS certificate only on startup, so it does not pick up certificates renewed by cert-manager otherwise. Reloader needs to be installed in the cluster. |
 | resources | object | `{"requests":{"cpu":"50m","memory":"64Mi"}}` | Resources for the Mumble server container. The requests make sure the pod is not evicted first under node pressure (QoS class Burstable instead of BestEffort). A CPU limit is not set on purpose, CPU throttling causes audio dropouts. Increase the requests for servers with many concurrent users. |
 | securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"runAsGroup":10000,"runAsNonRoot":true,"runAsUser":10000,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context for the Mumble server container |
@@ -86,6 +88,7 @@ Kubernetes: `>=1.27.0-0`
 | service.metadata.labels | object | `{}` | Additional labels for the Service |
 | service.port | int | `64738` | Service port for TCP and UDP |
 | service.type | string | `"LoadBalancer"` | Service type: `LoadBalancer`, `NodePort` or `ClusterIP` |
+| startupProbe | object | `{"failureThreshold":30,"periodSeconds":2,"tcpSocket":{"port":"mumble-tcp"}}` | Startup probe, see: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/ |
 | tlsCertificate.certManager.create | bool | `false` | Create a TLS certificate and Secret using cert-manager |
 | tlsCertificate.certManager.dnsNames | list | `[]` | DNS names of the certificate, at least one is required |
 | tlsCertificate.certManager.issuerRef.group | string | `cert-manager.io` | Group of the cert-manager issuer, only needed for external issuers |

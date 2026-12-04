@@ -58,6 +58,9 @@
       }
     },
     "resources": { "type": "object" },
+    "startupProbe": { "type": "object" },
+    "readinessProbe": { "type": "object" },
+    "livenessProbe": { "type": "object" },
     "extraEnv": {
       "type": "array",
       "items": {

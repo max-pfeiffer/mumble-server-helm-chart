@@ -365,3 +365,34 @@ tests:
             - CHOWN
             - DAC_OVERRIDE
             - FOWNER
+
+  - it: renders infrequent probes by default to keep the log readable
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe
+          value:
+            tcpSocket:
+              port: mumble-tcp
+            periodSeconds: 2
+            failureThreshold: 30
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.periodSeconds
+          value: 30
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.periodSeconds
+          value: 60
+
+  - it: allows overriding and disabling probes
+    set:
+      livenessProbe.periodSeconds: 120
+      startupProbe: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            tcpSocket:
+              port: mumble-tcp
+            periodSeconds: 120
+            failureThreshold: 3
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe

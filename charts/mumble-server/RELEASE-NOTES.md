@@ -22,6 +22,10 @@ This release contains breaking changes, read the [upgrade notes](https://github.
 * `tlsCertificate.certManager.issuerRef.group` for external issuers.
 * `volumes` and `volumeMounts` are now applied.
 * `podSecurityContext.fsGroupChangePolicy: OnRootMismatch` for faster pod startup with large volumes.
+* `startupProbe`, `readinessProbe` and `livenessProbe` are configurable.
+
+## Changed
+* The readiness and liveness probes check every 30 and 60 seconds (was every 10 seconds). Mumble logs each probe connection, which flooded the log. A new startup probe keeps the pod startup fast.
 * Chart metadata: icon, home, sources, keywords, maintainers.
 
 ## Fixed
