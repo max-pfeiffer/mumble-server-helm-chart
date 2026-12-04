@@ -84,6 +84,24 @@ This release contains breaking changes:
   override.
 * **Requires Kubernetes 1.27 or newer.**
 
+## Development
+The tools are installed with [mise](https://mise.jdx.dev/) in the versions from `mise.toml`, which CI uses too.
+[pre-commit](https://pre-commit.com/) hooks regenerate the chart README.md with helm-docs and lint the
+GitHub workflows. Set up once:
+```shell
+$ mise trust && mise install
+$ pre-commit install
+```
+`mise.lock` pins the checksums of the tool downloads. After changing a version in `mise.toml`, run `mise lock`
+and commit `mise.lock` as well, CI fails otherwise.
+Run all checks locally (CI additionally runs `ct lint` and installs the chart on a kind cluster):
+```shell
+$ mise run test
+```
+After changing `values.yaml`, `Chart.yaml` or `README.md.gotmpl`, commit the regenerated
+`charts/mumble-server/README.md`. The pre-commit hook does this for you (the commit fails once, add the
+regenerated file and commit again).
+
 ## Additional Information Sources
 * [Mumble Docker Image](https://github.com/mumble-voip/mumble-docker)
 * [mumble-server.ini](https://github.com/mumble-voip/mumble/blob/master/auxiliary_files/mumble-server.ini)

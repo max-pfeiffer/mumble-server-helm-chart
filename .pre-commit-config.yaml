@@ -1,0 +1,23 @@
+# Hooks run the tools installed by mise (versions in mise.toml), so local runs and CI use the same versions.
+# Set up once with: mise install && pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: helm-docs
+        name: Generate chart README.md (helm-docs)
+        entry: helm-docs --chart-search-root charts
+        language: unsupported
+        files: ^charts/[^/]+/(README\.md(\.gotmpl)?|Chart\.yaml|values\.yaml)$
+        pass_filenames: false
+        require_serial: true
+      - id: actionlint
+        name: Lint GitHub workflows (actionlint)
+        entry: actionlint
+        language: unsupported
+        files: ^\.github/workflows/[^/]+\.ya?ml$
+      - id: zizmor
+        name: Audit GitHub workflows (zizmor)
+        entry: zizmor --no-progress
+        language: unsupported
+        files: ^\.github/(workflows/[^/]+|dependabot)\.ya?ml$
+        require_serial: true

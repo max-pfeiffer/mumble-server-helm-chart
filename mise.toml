@@ -1,0 +1,51 @@
+# Tool versions used locally and in CI (single source of truth), see "Development" in README.md.
+# Install them with `mise install`. After changing a version, run `mise lock` and commit mise.lock, which pins
+# the checksums of the downloads (CI installs with `--locked`).
+[tools]
+helm = "3.22.1"
+helm-docs = "1.15.1"
+pre-commit = "4.7.0"
+"aqua:rhysd/actionlint" = "1.7.12"
+# actionlint checks the run scripts of the workflows with shellcheck
+shellcheck = "0.12.0"
+zizmor = "1.33.1"
+
+[env]
+HELM_UNITTEST_VERSION = "v1.3.0"
+
+[tasks.docs]
+description = "Generate the chart README.md with helm-docs"
+run = "helm-docs --chart-search-root charts"
+
+[tasks.unittest]
+description = "Run the helm-unittest tests"
+run = [
+  # Install the pinned plugin version, replacing a different version installed before
+  '''
+  if [ "$(helm plugin list | awk '$1 == "unittest" { print $2 }')" != "${HELM_UNITTEST_VERSION#v}" ]; then
+    helm plugin uninstall unittest > /dev/null 2>&1 || true
+    helm plugin install https://github.com/helm-unittest/helm-unittest --version "$HELM_UNITTEST_VERSION"
+  fi
+  ''',
+  "helm unittest charts/*/",
+]
+
+[tasks.lint]
+description = "Run the pre-commit hooks and helm lint with all CI values files"
+run = [
+  "pre-commit run --all-files",
+  '''
+  for chart in charts/*/; do
+    helm lint --strict "$chart"
+    for values in "$chart"ci/*-values.yaml; do
+      if [ -e "$values" ]; then
+        helm lint --strict "$chart" --values "$values"
+      fi
+    done
+  done
+  ''',
+]
+
+[tasks.test]
+description = "Run all local checks"
+depends = ["lint", "unittest"]

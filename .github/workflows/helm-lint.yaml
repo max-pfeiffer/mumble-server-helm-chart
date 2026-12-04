@@ -1,11 +1,9 @@
 name: Lint and Test Helm Chart
 
+# Runs on every pull request (no path filter), so the jobs can be required status checks in branch
+# protection without blocking pull requests which don't touch the chart.
 on:
   pull_request:
-    paths:
-      - charts/**
-      - ct.yaml
-      - .github/workflows/helm-lint.yaml
 
 permissions:
   contents: read
@@ -15,9 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  HELM_VERSION: v3.22.1
-  HELM_UNITTEST_VERSION: v1.3.0
-  HELM_DOCS_VERSION: 1.15.1
+  # Allow mise to load the [env] and [tasks] sections of mise.toml
+  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
 
 jobs:
   lint:
@@ -29,10 +26,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up Helm
-        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      # Installs the tools in the versions from mise.toml
+      - name: Set up tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: ${{ env.HELM_VERSION }}
+          version: 2026.11.14
 
       - name: Set up chart-testing
         uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
@@ -48,34 +46,15 @@ jobs:
             fi
           done
 
+      # Generated chart README.md up to date (helm-docs), workflow linting (actionlint) and auditing (zizmor)
+      - name: Run pre-commit hooks
+        run: pre-commit run --all-files --show-diff-on-failure
+
       - name: Lint chart
         run: ct lint --config ct.yaml
 
-      - name: Install helm-unittest
-        run: helm plugin install https://github.com/helm-unittest/helm-unittest --version "${HELM_UNITTEST_VERSION}"
-
       - name: Run unit tests
-        run: helm unittest charts/*/
-
-      - name: Install helm-docs
-        run: |
-          cd "$RUNNER_TEMP"
-          archive="helm-docs_${HELM_DOCS_VERSION}_Linux_x86_64.tar.gz"
-          base_url="https://github.com/norwoodj/helm-docs/releases/download/v${HELM_DOCS_VERSION}"
-          curl -fsSLO "${base_url}/${archive}"
-          curl -fsSL "${base_url}/checksums.txt" | grep " ${archive}\$" | sha256sum --check
-          tar xzf "$archive" helm-docs
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-
-      - name: Check that README.md is up to date
-        run: |
-          helm-docs --chart-search-root charts
-          if [[ -n "$(git status --porcelain -- charts)" ]]; then
-            git status --porcelain -- charts
-            git diff -- charts
-            echo "::error::The chart README.md is outdated, run helm-docs and commit the result"
-            exit 1
-          fi
+        run: mise run unittest
 
   install:
     needs: lint
@@ -87,10 +66,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up Helm
-        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - name: Set up tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: ${{ env.HELM_VERSION }}
+          version: 2026.11.14
 
       - name: Set up chart-testing
         uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0

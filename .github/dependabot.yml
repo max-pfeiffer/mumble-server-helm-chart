@@ -1,10 +1,13 @@
 version: 2
 updates:
-  # Keeps the SHA-pinned GitHub Actions up to date
+  # Keeps the SHA-pinned GitHub Actions up to date. The tool versions in mise.toml are not covered.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    # Wait a week after a release before proposing it, as protection against compromised releases
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns:
