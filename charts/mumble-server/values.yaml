@@ -1,33 +1,35 @@
 # Default values for mumble-server.
-# This is a YAML-formatted file.
-# Declare variables to be passed into your templates.
+# Comments starting with "# --" are used by helm-docs to generate the values table in README.md.
 
-# This sets the container image more information can be found here: https://kubernetes.io/docs/concepts/containers/images/
 image:
+  # -- Mumble server image repository, see: https://hub.docker.com/r/mumblevoip/mumble-server
   repository: mumblevoip/mumble-server
-  # This sets the pull policy for images.
+  # -- Image pull policy
   pullPolicy: IfNotPresent
-  # Overrides the image tag whose default is the chart appVersion.
+  # -- Image tag
+  # @default -- `.Chart.AppVersion`
   tag: ""
 
-# This is for the secrets for pulling an image from a private repository more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
+# -- Secrets for pulling images from a private registry,
+# see: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
 imagePullSecrets: []
-# This is to override the chart name.
+# -- Overrides the chart name
 nameOverride: ""
+# -- Overrides the full name of the resources
 fullnameOverride: ""
 
-# This is for setting Kubernetes Annotations to a Pod.
-# For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+# -- Annotations for the pod
 podAnnotations: {}
-# This is for setting Kubernetes Labels to a Pod.
-# For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+# -- Labels for the pod
 podLabels: {}
 
+# -- Security context for the pod
 podSecurityContext:
   fsGroup: 10000
   # Only re-apply group ownership when the volume root does not already match fsGroup
   fsGroupChangePolicy: OnRootMismatch
 
+# -- Security context for the Mumble server container
 securityContext:
   runAsNonRoot: true
   runAsUser: 10000
@@ -38,25 +40,31 @@ securityContext:
   seccompProfile:
     type: RuntimeDefault
 
-# This is for setting up a service more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/
+# Service exposing the Mumble server (named <fullname>-0). Additionally, a headless Service <fullname> is
+# created for the StatefulSet.
 service:
-  # This sets the service type more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/#publishing-services-service-types
+  # -- Service type: `LoadBalancer`, `NodePort` or `ClusterIP`
   type: LoadBalancer
-  # This sets the ports more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/#field-spec-ports
+  # -- Service port for TCP and UDP
   port: 64738
-  # "Local" preserves the client source IP, which Mumble needs for IP bans and per-IP limits.
-  # Only applies to service types LoadBalancer and NodePort.
+  # -- `Local` preserves the client source IP, which Mumble needs for IP bans and per-IP limits.
+  # Only applies to service types `LoadBalancer` and `NodePort`.
   externalTrafficPolicy: Local
-  # Only applies to service type LoadBalancer
+  # -- Load balancer class, only applies to service type `LoadBalancer`
   loadBalancerClass: ""
+  # -- Load balancer IP, only applies to service type `LoadBalancer`. Deprecated in Kubernetes, prefer the
+  # annotations of your load balancer implementation if supported.
   loadBalancerIP: ""
+  # -- Source IP ranges allowed to connect, only applies to service type `LoadBalancer`
   loadBalancerSourceRanges: []
   metadata:
+    # -- Additional labels for the Service
     labels: {}
+    # -- Annotations for the Service
     annotations: {}
 
-# Mumble server is lightweight, the requests make sure the pod is not evicted first under node pressure
-# (QoS class Burstable instead of BestEffort). A CPU limit is not set on purpose, CPU throttling causes
+# -- Resources for the Mumble server container. The requests make sure the pod is not evicted first under node
+# pressure (QoS class Burstable instead of BestEffort). A CPU limit is not set on purpose, CPU throttling causes
 # audio dropouts. Increase the requests for servers with many concurrent users.
 resources:
   requests:
@@ -65,35 +73,35 @@ resources:
   # limits:
   #   memory: 256Mi
 
-# Additional environment variables for the Mumble server container. Any setting from mumble-server.ini
-# can be configured with an environment variable MUMBLE_CONFIG_<SETTING> (setting name in upper case
-# with underscores), see: https://github.com/mumble-voip/mumble-docker#configuration
-# Variables which the chart already sets from other values (e.g. MUMBLE_CONFIG_PORT) are rejected. Note that
-# the Mumble Docker image ignores case and underscores in the setting name, e.g. MUMBLE_CONFIG_SERVERPASSWORD
-# is the same setting as MUMBLE_CONFIG_SERVER_PASSWORD.
+# -- Additional environment variables for the Mumble server container. Any setting from mumble-server.ini
+# can be configured with an environment variable `MUMBLE_CONFIG_<SETTING>`,
+# see: https://github.com/mumble-voip/mumble-docker#configuration.
+# Variables which the chart already sets from other values (e.g. `MUMBLE_CONFIG_PORT`) are rejected. Note that
+# the Mumble Docker image ignores case and underscores in the setting name, e.g. `MUMBLE_CONFIG_SERVERPASSWORD`
+# is the same setting as `MUMBLE_CONFIG_SERVER_PASSWORD`.
 extraEnv: []
   # - name: MUMBLE_CONFIG_TIMEOUT
   #   value: "30"
   # - name: MUMBLE_CONFIG_TEXTMESSAGELENGTH
   #   value: "5000"
 
-# Additional environment variables from ConfigMaps or Secrets for the Mumble server container.
-# Variables set by the chart or in extraEnv take precedence over variables from extraEnvFrom, so settings
-# which have a dedicated value (e.g. config.port) cannot be overridden here. Unlike extraEnv, the chart
+# -- Additional environment variables from ConfigMaps or Secrets for the Mumble server container.
+# Variables set by the chart or in `extraEnv` take precedence over variables from `extraEnvFrom`, so settings
+# which have a dedicated value (e.g. `config.port`) cannot be overridden here. Unlike `extraEnv`, the chart
 # cannot check the keys of these ConfigMaps and Secrets, so make sure they don't contain such settings.
-# With reloader.enabled, the pod is restarted when one of these ConfigMaps or Secrets changes.
+# With `reloader.enabled`, the pod is restarted when one of these ConfigMaps or Secrets changes.
 extraEnvFrom: []
   # - secretRef:
   #     name: my-mumble-settings
 
-# Additional volumes on the StatefulSet.
+# -- Additional volumes for the pod
 volumes: []
   # - name: foo
   #   secret:
   #     secretName: mysecret
   #     optional: false
 
-# Additional volumeMounts for the Mumble server container.
+# -- Additional volumeMounts for the Mumble server container
 volumeMounts: []
   # - name: foo
   #   mountPath: "/etc/foo"
@@ -104,91 +112,113 @@ volumeMounts: []
 # enabled, existingClaim, size, storageClassName, accessModes or annotations after installation requires
 # deleting the StatefulSet with "kubectl delete statefulset --cascade=orphan <name>" before upgrading.
 persistence:
-  # If false, an emptyDir is used and all data is lost when the pod is deleted.
+  # -- Enable persistent storage. If false, an emptyDir is used and all data is lost when the pod is deleted.
   enabled: true
-  # Use an existing PersistentVolumeClaim instead of creating one.
+  # -- Use an existing PersistentVolumeClaim instead of creating one
   existingClaim: ""
+  # -- Size of the PersistentVolumeClaim
   size: 1Gi
-  # Uses the cluster's default StorageClass if empty.
+  # -- StorageClass of the PersistentVolumeClaim, uses the cluster's default StorageClass if empty
   storageClassName: ""
+  # -- Access modes of the PersistentVolumeClaim
   accessModes:
     - ReadWriteOnce
+  # -- Annotations for the PersistentVolumeClaim
   annotations: {}
-  # What happens to the PersistentVolumeClaim when the StatefulSet is deleted or scaled down, e.g.:
-  #   whenDeleted: Retain
-  #   whenScaled: Retain
-  # See: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention
+  # -- What happens to the PersistentVolumeClaim when the StatefulSet is deleted or scaled down, e.g.
+  # `{whenDeleted: Retain, whenScaled: Retain}`,
+  # see: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention
   retentionPolicy: {}
 
-# Mumble reads the TLS certificate only on startup, so it does not pick up certificates renewed by
-# cert-manager. When enabled, this adds an annotation for Reloader (https://github.com/stakater/Reloader),
-# which then restarts the pod when the TLS Secret, config.existingSecret or a ConfigMap/Secret referenced in
-# extraEnvFrom changes.
-# Reloader needs to be installed in the cluster.
 reloader:
+  # -- Add annotations for [Reloader](https://github.com/stakater/Reloader), which then restarts the pod when the
+  # TLS Secret, `config.existingSecret` or a ConfigMap/Secret referenced in `extraEnvFrom` changes. Mumble reads
+  # the TLS certificate only on startup, so it does not pick up certificates renewed by cert-manager otherwise.
+  # Reloader needs to be installed in the cluster.
   enabled: false
 
-# Optional init container which runs as root (with only the CHOWN, DAC_OVERRIDE and FOWNER capabilities)
-# and changes ownership of the data volume to the user configured in securityContext.
-# Usually not needed, podSecurityContext.fsGroup makes the volume writable for most storage drivers.
-# Enable it only if your storage driver does not support fsGroup. Note that it is not
-# compatible with the "restricted" Pod Security Standard.
 initChownData:
+  # -- Enable an init container which changes the ownership of the data volume to the user configured in
+  # `securityContext`. It runs as root, with only the `CHOWN`, `DAC_OVERRIDE` and `FOWNER` capabilities.
+  # Usually not needed, `podSecurityContext.fsGroup` makes the volume writable for most storage drivers.
+  # Enable it only if your storage driver does not support fsGroup. Note that it is not compatible with
+  # the "restricted" Pod Security Standard.
   enabled: false
   image:
+    # -- Init container image repository
     repository: alpine
+    # -- Init container image tag
     tag: "3.23"
+    # -- Init container image pull policy
     pullPolicy: IfNotPresent
+  # -- Resources for the init container
   resources: {}
 
+# -- Node selector for the pod
 nodeSelector: {}
 
+# -- Tolerations for the pod
 tolerations: []
 
+# -- Affinity for the pod
 affinity: {}
 
 # Creating a TLS certificate with cert-manager and using an existing TLS secret are mutually exclusive
 tlsCertificate:
-  # Create a TLS certificate and Secret using cert-manager
   certManager:
+    # -- Create a TLS certificate and Secret using cert-manager
     create: false
     issuerRef:
+      # -- Name of the cert-manager issuer
       name: ""
-      # ClusterIssuer or Issuer, or the kind of an external issuer
+      # -- Kind of the cert-manager issuer: `ClusterIssuer` or `Issuer`, or the kind of an external issuer
       kind: ClusterIssuer
-      # Only needed for external issuers, defaults to cert-manager.io
+      # -- Group of the cert-manager issuer, only needed for external issuers
+      # @default -- `cert-manager.io`
       group: ""
+    # -- DNS names of the certificate, at least one is required
     dnsNames: []
-  # Use an existing Secret with TLS certificate data, needs to have tls.crt and tls.key in data.
   existingSecret:
+    # -- Use an existing Secret with TLS certificate data, needs to have `tls.crt` and `tls.key` in data
     use: false
+    # -- Name of the existing TLS Secret
     name: ""
 
-# See: https://github.com/mumble-voip/mumble/blob/master/auxiliary_files/mumble-server.ini
+# Mumble server configuration, see: https://github.com/mumble-voip/mumble/blob/master/auxiliary_files/mumble-server.ini
 config:
-  # Server configuration
+  # -- Welcome message shown to users when they connect, can contain HTML
   welcomeText: "Hello!"
+  # -- Port the Mumble server listens on (TCP and UDP)
   port: 64738
-  # Password required to join the server. Leave empty for a server without password.
+  # -- Password required to join the server. Leave empty for a server without password.
   serverPassword: ""
+  # -- Maximum bandwidth in bits per second per user
   bandwidth: "558000"
+  # -- Maximum number of concurrent users
   users: "100"
+  # -- Number of messages a user can send in a burst before being rate limited
   messageBurst: "5"
+  # -- Number of messages per second a user can send after the burst
   messageLimit: "1"
+  # -- Allow pinging the server to show the user count and other information in the server list
   allowPing: "true"
-  # Docker image specific configuration
-  # Password for the SuperUser account. If empty, a random password is generated on install
-  # and kept on upgrades. See NOTES output for how to retrieve it.
+  # -- Password for the SuperUser account
+  # @default -- Random password, generated on install and kept on upgrades. See the installation notes for how to retrieve it.
   superUserPassword: ""
+  # -- Verbose logging of the Mumble server
   verboseLogging: "false"
-  # Public server registration: to enable public server registration, the serverpassword must be blank, and
-  # this must all be filled out.
+  # -- Public server registration: name of the server in the public server list. Registration is only
+  # configured if this is set. The server password must be empty for public registration.
   registerName: ""
+  # -- Public server registration: password, used to update the registration later
   registerPassword: ""
+  # -- Public server registration: website URL of the server
   registerUrl: ""
+  # -- Public server registration: hostname clients connect to
   registerHostname: ""
+  # -- Public server registration: location of the server, two-letter country code
   registerLocation: ""
-  # Name of an existing secret containing serverPassword, superUserPassword and registerPassword.
-  # If this is set, serverPassword, superUserPassword and registerPassword in values.yaml will be ignored.
-  # The keys serverPassword (may be empty) and superUserPassword are required, registerPassword is optional.
+  # -- Name of an existing Secret containing `serverPassword`, `superUserPassword` and `registerPassword`.
+  # If this is set, the passwords in values.yaml are ignored. The keys `serverPassword` (may be empty) and
+  # `superUserPassword` are required, `registerPassword` is optional.
   existingSecret: ""

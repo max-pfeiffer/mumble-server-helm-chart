@@ -1,0 +1,17 @@
+# Values for chart-testing (ct lint, ct install): exercises optional features.
+service:
+  type: NodePort
+  externalTrafficPolicy: Cluster
+config:
+  welcomeText: '<b>Welcome to "CI"</b>'
+  serverPassword: ci-server-password
+  superUserPassword: ci-superuser-password
+initChownData:
+  enabled: true
+extraEnv:
+  - name: MUMBLE_CONFIG_TIMEOUT
+    value: "30"
+persistence:
+  retentionPolicy:
+    whenDeleted: Delete
+    whenScaled: Delete

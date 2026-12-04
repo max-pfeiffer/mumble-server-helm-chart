@@ -1,0 +1,30 @@
+suite: values.schema.json
+templates:
+  - templates/statefulset.yaml
+release:
+  name: test
+  namespace: default
+capabilities:
+  majorVersion: 1
+  minorVersion: 31
+tests:
+  - it: rejects an invalid service type
+    set:
+      service.type: Loadbalancer
+    asserts:
+      - failedTemplate:
+          errorPattern: values don't meet the specifications
+
+  - it: rejects unknown keys
+    set:
+      config.serverpassword: secret
+    asserts:
+      - failedTemplate:
+          errorPattern: values don't meet the specifications
+
+  - it: rejects a port given as string
+    set:
+      config.port: "64738"
+    asserts:
+      - failedTemplate:
+          errorPattern: values don't meet the specifications

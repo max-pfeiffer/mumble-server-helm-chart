@@ -21,3 +21,7 @@
 .idea/
 *.tmproj
 .vscode/
+# Development files
+ci/
+tests/
+*.gotmpl

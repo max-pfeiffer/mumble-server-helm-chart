@@ -1,0 +1,27 @@
+{{ template "chart.header" . }}
+{{ template "chart.deprecationWarning" . }}
+
+{{ template "chart.badgesSection" . }}
+
+{{ template "chart.description" . }}
+
+{{ template "chart.homepageLine" . }}
+
+## Installation
+```shell
+helm repo add mumble-server https://max-pfeiffer.github.io/mumble-server-helm-chart
+helm install mumble-server mumble-server/mumble-server --values your_values.yaml --namespace yournamespace
+```
+
+Before upgrading, read the [upgrade notes](https://github.com/max-pfeiffer/mumble-server-helm-chart#upgrading).
+
+{{ template "chart.maintainersSection" . }}
+
+{{ template "chart.sourcesSection" . }}
+
+{{ template "chart.requirementsSection" . }}
+
+{{ template "chart.valuesSection" . }}
+
+----------------------------------------------
+This README is generated from `README.md.gotmpl` by [helm-docs](https://github.com/norwoodj/helm-docs), do not edit it manually.

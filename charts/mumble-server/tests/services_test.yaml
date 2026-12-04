@@ -1,0 +1,75 @@
+suite: Services
+templates:
+  - templates/services.yaml
+release:
+  name: test
+  namespace: default
+capabilities:
+  majorVersion: 1
+  minorVersion: 31
+tests:
+  - it: renders a headless Service for the StatefulSet
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-mumble-server
+      - equal:
+          path: spec.clusterIP
+          value: None
+
+  - it: exposes the server with a LoadBalancer preserving client IPs by default
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-mumble-server-0
+      - equal:
+          path: spec.type
+          value: LoadBalancer
+      - equal:
+          path: spec.externalTrafficPolicy
+          value: Local
+      - equal:
+          path: spec.selector
+          value:
+            statefulset.kubernetes.io/pod-name: test-mumble-server-0
+
+  - it: omits externalTrafficPolicy for ClusterIP
+    documentIndex: 1
+    set:
+      service.type: ClusterIP
+    asserts:
+      - notExists:
+          path: spec.externalTrafficPolicy
+
+  - it: renders the LoadBalancer options
+    documentIndex: 1
+    set:
+      service.loadBalancerClass: my-lb
+      service.loadBalancerIP: 192.0.2.10
+      service.loadBalancerSourceRanges:
+        - 10.0.0.0/8
+    asserts:
+      - equal:
+          path: spec.loadBalancerClass
+          value: my-lb
+      - equal:
+          path: spec.loadBalancerIP
+          value: 192.0.2.10
+      - equal:
+          path: spec.loadBalancerSourceRanges
+          value:
+            - 10.0.0.0/8
+
+  - it: omits the LoadBalancer options for NodePort
+    documentIndex: 1
+    set:
+      service.type: NodePort
+      service.loadBalancerIP: 192.0.2.10
+    asserts:
+      - notExists:
+          path: spec.loadBalancerIP
+      - equal:
+          path: spec.externalTrafficPolicy
+          value: Local

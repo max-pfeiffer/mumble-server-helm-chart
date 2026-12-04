@@ -1,0 +1,10 @@
+# Configuration for chart-testing (https://github.com/helm/chart-testing), used by the lint workflow.
+remote: origin
+target-branch: main
+chart-dirs:
+  - charts
+# Fail if a chart was changed without increasing its version
+check-version-increment: true
+# The maintainer names are not GitHub user names
+validate-maintainers: false
+helm-extra-args: --timeout 300s

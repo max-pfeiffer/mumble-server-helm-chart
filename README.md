@@ -1,4 +1,4 @@
-[![Lint Helm Chart](https://github.com/max-pfeiffer/mumble-server-helm-chart/actions/workflows/helm-lint.yaml/badge.svg)](https://github.com/max-pfeiffer/mumble-server-helm-chart/actions/workflows/helm-lint.yaml)
+[![Lint and Test Helm Chart](https://github.com/max-pfeiffer/mumble-server-helm-chart/actions/workflows/helm-lint.yaml/badge.svg)](https://github.com/max-pfeiffer/mumble-server-helm-chart/actions/workflows/helm-lint.yaml)
 [![Release Helm Charts](https://github.com/max-pfeiffer/mumble-server-helm-chart/actions/workflows/helm-release.yaml/badge.svg)](https://github.com/max-pfeiffer/mumble-server-helm-chart/actions/workflows/helm-release.yaml)
 
 # Mumble Server Helm Chart
@@ -15,7 +15,7 @@ $ helm install mumble-server mumble-server/mumble-server --values your_values.ya
 ```
 
 ## Configuration
-See [values.yaml](charts/mumble-server/values.yaml) for all options. Any setting from
+See the [chart README](charts/mumble-server/README.md) for all options. Any setting from
 [mumble-server.ini](https://github.com/mumble-voip/mumble/blob/master/auxiliary_files/mumble-server.ini)
 which has no dedicated value can be set with `extraEnv`, using the environment variable
 `MUMBLE_CONFIG_<SETTING>`:

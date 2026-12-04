@@ -1,0 +1,39 @@
+suite: Certificate
+templates:
+  - templates/certificate.yaml
+release:
+  name: test
+  namespace: default
+capabilities:
+  majorVersion: 1
+  minorVersion: 31
+tests:
+  - it: is not rendered by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a Certificate for cert-manager
+    set:
+      tlsCertificate.certManager.create: true
+      tlsCertificate.certManager.issuerRef.name: letsencrypt
+      tlsCertificate.certManager.dnsNames:
+        - mumble.example.com
+    asserts:
+      - isKind:
+          of: Certificate
+      - equal:
+          path: spec.secretName
+          value: test-mumble-server-tls
+      - equal:
+          path: spec.issuerRef
+          value:
+            name: letsencrypt
+            kind: ClusterIssuer
+      - equal:
+          path: spec.dnsNames
+          value:
+            - mumble.example.com
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: test
