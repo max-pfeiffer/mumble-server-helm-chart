@@ -3,6 +3,33 @@ entries:
   mumble-server:
   - apiVersion: v2
     appVersion: v1.5.857
+    created: "2026-12-04T19:16:43.458334608Z"
+    description: Mumble server, a low-latency, high quality voice chat server, running
+      as StatefulSet with SQLite database.
+    digest: 3b9e249b29b68d419fd665439cedc2d3220dde3bfa482a02c29ee1ae335d9916
+    home: https://github.com/max-pfeiffer/mumble-server-helm-chart
+    icon: https://raw.githubusercontent.com/mumble-voip/mumble/master/icons/mumble.svg
+    keywords:
+    - mumble
+    - murmur
+    - voip
+    - voice
+    - chat
+    kubeVersion: '>=1.27.0-0'
+    maintainers:
+    - name: Max Pfeiffer
+      url: https://github.com/max-pfeiffer
+    name: mumble-server
+    sources:
+    - https://github.com/max-pfeiffer/mumble-server-helm-chart
+    - https://github.com/mumble-voip/mumble
+    - https://github.com/mumble-voip/mumble-docker
+    type: application
+    urls:
+    - https://github.com/max-pfeiffer/mumble-server-helm-chart/releases/download/mumble-server-0.3.0/mumble-server-0.3.0.tgz
+    version: 0.3.0
+  - apiVersion: v2
+    appVersion: v1.5.857
     created: "2026-03-19T09:25:18.799082994Z"
     description: A Helm chart for Kubernetes
     digest: 191f1617708e37dfecf55be70106803b5ab27bb1f89ba38be694beb6fe5f3120
@@ -21,4 +48,4 @@ entries:
     urls:
     - https://github.com/max-pfeiffer/mumble-server-helm-chart/releases/download/mumble-server-0.1.0/mumble-server-0.1.0.tgz
     version: 0.1.0
-generated: "2026-03-19T09:25:18.799091549Z"
+generated: "2026-12-04T19:16:43.458344756Z"
