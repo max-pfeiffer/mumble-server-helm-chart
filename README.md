@@ -85,22 +85,21 @@ This release contains breaking changes:
 * **Requires Kubernetes 1.27 or newer.**
 
 ## Development
-The tools are installed with [mise](https://mise.jdx.dev/) in the versions from `mise.toml`, which CI uses too.
-[pre-commit](https://pre-commit.com/) hooks regenerate the chart README.md with helm-docs and lint the
-GitHub workflows. Set up once:
+Set up once:
 ```shell
-$ mise trust && mise install
-$ pre-commit install
+$ brew install helm-docs
+$ helm plugin install https://github.com/helm-unittest/helm-unittest --verify=false   # Helm 3: omit --verify=false
 ```
-`mise.lock` pins the checksums of the tool downloads. After changing a version in `mise.toml`, run `mise lock`
-and commit `mise.lock` as well, CI fails otherwise.
-Run all checks locally (CI additionally runs `ct lint` and installs the chart on a kind cluster):
+Before opening a pull request:
 ```shell
-$ mise run test
+$ helm-docs --chart-search-root charts    # regenerates charts/mumble-server/README.md, commit the result
+$ helm unittest charts/mumble-server
+$ helm lint --strict charts/mumble-server
 ```
-After changing `values.yaml`, `Chart.yaml` or `README.md.gotmpl`, commit the regenerated
-`charts/mumble-server/README.md`. The pre-commit hook does this for you (the commit fails once, add the
-regenerated file and commit again).
+When increasing the chart version in `Chart.yaml`, update `charts/mumble-server/RELEASE-NOTES.md` as well.
+CI additionally runs [chart-testing](https://github.com/helm/chart-testing) and installs the chart on a kind
+cluster with each values file in `charts/mumble-server/ci/`. The tool versions used in CI are set in
+`.github/workflows/helm-lint.yaml`.
 
 ## Additional Information Sources
 * [Mumble Docker Image](https://github.com/mumble-voip/mumble-docker)

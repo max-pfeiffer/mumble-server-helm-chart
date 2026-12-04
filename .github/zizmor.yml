@@ -1,6 +1,0 @@
-# Configuration for zizmor (https://docs.zizmor.sh/configuration/), run by the pre-commit hooks.
-rules:
-  artipacked:
-    ignore:
-      # The checkout keeps the credentials on purpose, chart-releaser pushes the chart index to gh-pages
-      - helm-release.yaml
