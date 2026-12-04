@@ -55,17 +55,36 @@ service:
     labels: {}
     annotations: {}
 
-resources: {}
-  # We usually recommend not to specify default resources and to leave this as a conscious
-  # choice for the user. This also increases chances charts run on environments with little
-  # resources, such as Minikube. If you do want to specify resources, uncomment the following
-  # lines, adjust them as necessary, and remove the curly braces after 'resources:'.
+# Mumble server is lightweight, the requests make sure the pod is not evicted first under node pressure
+# (QoS class Burstable instead of BestEffort). A CPU limit is not set on purpose, CPU throttling causes
+# audio dropouts. Increase the requests for servers with many concurrent users.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
   # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
+  #   memory: 256Mi
+
+# Additional environment variables for the Mumble server container. Any setting from mumble-server.ini
+# can be configured with an environment variable MUMBLE_CONFIG_<SETTING> (setting name in upper case
+# with underscores), see: https://github.com/mumble-voip/mumble-docker#configuration
+# Variables which the chart already sets from other values (e.g. MUMBLE_CONFIG_PORT) are rejected. Note that
+# the Mumble Docker image ignores case and underscores in the setting name, e.g. MUMBLE_CONFIG_SERVERPASSWORD
+# is the same setting as MUMBLE_CONFIG_SERVER_PASSWORD.
+extraEnv: []
+  # - name: MUMBLE_CONFIG_TIMEOUT
+  #   value: "30"
+  # - name: MUMBLE_CONFIG_TEXTMESSAGELENGTH
+  #   value: "5000"
+
+# Additional environment variables from ConfigMaps or Secrets for the Mumble server container.
+# Variables set by the chart or in extraEnv take precedence over variables from extraEnvFrom, so settings
+# which have a dedicated value (e.g. config.port) cannot be overridden here. Unlike extraEnv, the chart
+# cannot check the keys of these ConfigMaps and Secrets, so make sure they don't contain such settings.
+# With reloader.enabled, the pod is restarted when one of these ConfigMaps or Secrets changes.
+extraEnvFrom: []
+  # - secretRef:
+  #     name: my-mumble-settings
 
 # Additional volumes on the StatefulSet.
 volumes: []
@@ -103,7 +122,8 @@ persistence:
 
 # Mumble reads the TLS certificate only on startup, so it does not pick up certificates renewed by
 # cert-manager. When enabled, this adds an annotation for Reloader (https://github.com/stakater/Reloader),
-# which then restarts the pod when the TLS Secret or config.existingSecret changes.
+# which then restarts the pod when the TLS Secret, config.existingSecret or a ConfigMap/Secret referenced in
+# extraEnvFrom changes.
 # Reloader needs to be installed in the cluster.
 reloader:
   enabled: false
@@ -134,7 +154,10 @@ tlsCertificate:
     create: false
     issuerRef:
       name: ""
-      kind: ""
+      # ClusterIssuer or Issuer, or the kind of an external issuer
+      kind: ClusterIssuer
+      # Only needed for external issuers, defaults to cert-manager.io
+      group: ""
     dnsNames: []
   # Use an existing Secret with TLS certificate data, needs to have tls.crt and tls.key in data.
   existingSecret:
@@ -145,7 +168,7 @@ tlsCertificate:
 config:
   # Server configuration
   welcomeText: "Hello!"
-  port: "64738"
+  port: 64738
   # Password required to join the server. Leave empty for a server without password.
   serverPassword: ""
   bandwidth: "558000"

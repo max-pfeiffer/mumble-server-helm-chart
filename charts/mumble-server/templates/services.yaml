@@ -5,7 +5,8 @@ metadata:
   labels:
     {{- include "mumble-server.labels" . | nindent 4 }}
 spec:
-  type: ClusterIP
+  # Headless service which provides the network identity of the StatefulSet pod
+  clusterIP: None
   ports:
     - port: {{ .Values.service.port }}
       targetPort: mumble-tcp

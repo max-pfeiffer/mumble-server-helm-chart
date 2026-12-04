@@ -11,7 +11,7 @@ Mumble server {{ .Chart.AppVersion }} has been deployed as release "{{ .Release.
    echo "mumble://$SERVICE_IP:{{ .Values.service.port }}"
 {{- else if eq .Values.service.type "NodePort" }}
    export NODE_PORT=$(kubectl get svc --namespace {{ .Release.Namespace }} {{ $svc }} -o jsonpath="{.spec.ports[?(@.name=='mumble-tcp')].nodePort}")
-   export NODE_IP=$(kubectl get nodes -o jsonpath="{.items[0].status.addresses[0].address}")
+   export NODE_IP=$(kubectl get pod --namespace {{ .Release.Namespace }} {{ include "mumble-server.fullname" . }}-0 -o jsonpath="{.status.hostIP}")
    echo "mumble://$NODE_IP:$NODE_PORT"
 {{- else }}
    The server is only reachable inside the cluster at:

@@ -1,0 +1,182 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Values for the mumble-server Helm chart",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "stringOrInteger": {
+      "type": ["string", "integer"]
+    },
+    "stringOrBoolean": {
+      "type": ["string", "boolean"],
+      "enum": ["true", "false", true, false]
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    }
+  },
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] },
+        "tag": { "type": "string" }
+      }
+    },
+    "imagePullSecrets": { "type": "array" },
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "podAnnotations": { "type": "object", "additionalProperties": { "type": "string" } },
+    "podLabels": { "type": "object", "additionalProperties": { "type": "string" } },
+    "podSecurityContext": { "type": ["object", "null"] },
+    "securityContext": { "type": ["object", "null"] },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "externalTrafficPolicy": { "type": "string", "enum": ["", "Local", "Cluster"] },
+        "loadBalancerClass": { "type": "string" },
+        "loadBalancerIP": { "type": "string" },
+        "loadBalancerSourceRanges": { "type": "array", "items": { "type": "string" } },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+            "annotations": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "resources": { "type": "object" },
+    "extraEnv": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "extraEnvFrom": { "type": "array", "items": { "type": "object" } },
+    "volumes": { "type": "array", "items": { "type": "object" } },
+    "volumeMounts": { "type": "array", "items": { "type": "object" } },
+    "persistence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "existingClaim": { "type": "string" },
+        "size": { "type": "string", "minLength": 1 },
+        "storageClassName": { "type": "string" },
+        "accessModes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": ["ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod"]
+          }
+        },
+        "annotations": { "type": "object", "additionalProperties": { "type": "string" } },
+        "retentionPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "whenDeleted": { "type": "string", "enum": ["Retain", "Delete"] },
+            "whenScaled": { "type": "string", "enum": ["Retain", "Delete"] }
+          }
+        }
+      }
+    },
+    "reloader": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
+    "initChownData": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": { "type": "string", "minLength": 1 },
+            "tag": { "type": "string", "minLength": 1 },
+            "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+          }
+        },
+        "resources": { "type": "object" }
+      }
+    },
+    "nodeSelector": { "type": "object", "additionalProperties": { "type": "string" } },
+    "tolerations": { "type": "array" },
+    "affinity": { "type": "object" },
+    "tlsCertificate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "certManager": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "create": { "type": "boolean" },
+            "issuerRef": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "kind": { "type": "string" },
+                "group": { "type": "string" }
+              }
+            },
+            "dnsNames": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          }
+        },
+        "existingSecret": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "use": { "type": "boolean" },
+            "name": { "type": "string" }
+          }
+        }
+      }
+    },
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "welcomeText": { "type": "string" },
+        "port": { "$ref": "#/definitions/port" },
+        "serverPassword": { "$ref": "#/definitions/stringOrInteger" },
+        "bandwidth": { "$ref": "#/definitions/stringOrInteger" },
+        "users": { "$ref": "#/definitions/stringOrInteger" },
+        "messageBurst": { "$ref": "#/definitions/stringOrInteger" },
+        "messageLimit": { "$ref": "#/definitions/stringOrInteger" },
+        "allowPing": { "$ref": "#/definitions/stringOrBoolean" },
+        "superUserPassword": { "$ref": "#/definitions/stringOrInteger" },
+        "verboseLogging": { "$ref": "#/definitions/stringOrBoolean" },
+        "registerName": { "type": "string" },
+        "registerPassword": { "$ref": "#/definitions/stringOrInteger" },
+        "registerUrl": { "type": "string" },
+        "registerHostname": { "type": "string" },
+        "registerLocation": { "type": "string" },
+        "existingSecret": { "type": "string" }
+      }
+    }
+  }
+}

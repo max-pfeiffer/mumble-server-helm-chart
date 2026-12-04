@@ -2,12 +2,21 @@
 {{- $secretName := include "mumble-server.secretName" . }}
 {{- $tlsEnabled := include "mumble-server.tlsEnabled" . }}
 {{- $reloadSecrets := list }}
+{{- $reloadConfigMaps := list }}
 {{- if .Values.reloader.enabled }}
 {{- if $tlsEnabled }}
 {{- $reloadSecrets = append $reloadSecrets (include "mumble-server.tlsSecretName" .) }}
 {{- end }}
 {{- if .Values.config.existingSecret }}
 {{- $reloadSecrets = append $reloadSecrets .Values.config.existingSecret }}
+{{- end }}
+{{- range .Values.extraEnvFrom }}
+{{- with .secretRef }}
+{{- $reloadSecrets = append $reloadSecrets .name }}
+{{- end }}
+{{- with .configMapRef }}
+{{- $reloadConfigMaps = append $reloadConfigMaps .name }}
+{{- end }}
 {{- end }}
 {{- end }}
 apiVersion: apps/v1
@@ -16,9 +25,14 @@ metadata:
   name: {{ include "mumble-server.fullname" . }}
   labels:
     {{- include "mumble-server.labels" . | nindent 4 }}
-  {{- if $reloadSecrets }}
+  {{- if or $reloadSecrets $reloadConfigMaps }}
   annotations:
-    secret.reloader.stakater.com/reload: {{ join "," $reloadSecrets | quote }}
+    {{- with $reloadSecrets }}
+    secret.reloader.stakater.com/reload: {{ . | uniq | join "," | quote }}
+    {{- end }}
+    {{- with $reloadConfigMaps }}
+    configmap.reloader.stakater.com/reload: {{ . | uniq | join "," | quote }}
+    {{- end }}
   {{- end }}
 spec:
   serviceName: {{ include "mumble-server.fullname" . }}
@@ -151,6 +165,13 @@ spec:
               value: {{ .Values.config.verboseLogging | quote }}
             - name: MUMBLE_CHOWN_DATA
               value: "false"
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           livenessProbe:
             tcpSocket:
               port: mumble-tcp

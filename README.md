@@ -14,6 +14,24 @@ $ helm repo add mumble-server https://max-pfeiffer.github.io/mumble-server-helm-
 $ helm install mumble-server mumble-server/mumble-server --values your_values.yaml --namespace yournamespace 
 ```
 
+## Configuration
+See [values.yaml](charts/mumble-server/values.yaml) for all options. Any setting from
+[mumble-server.ini](https://github.com/mumble-voip/mumble/blob/master/auxiliary_files/mumble-server.ini)
+which has no dedicated value can be set with `extraEnv`, using the environment variable
+`MUMBLE_CONFIG_<SETTING>`:
+```yaml
+extraEnv:
+  - name: MUMBLE_CONFIG_TIMEOUT
+    value: "30"
+```
+
+## TLS Certificate Renewal
+Mumble server reads the TLS certificate only on startup, so it does not pick up a certificate renewed by
+cert-manager. If [Reloader](https://github.com/stakater/Reloader) is installed in your cluster, set
+`reloader.enabled: true` and the pod is restarted when the TLS Secret changes (as well as `config.existingSecret`
+and ConfigMaps/Secrets referenced in `extraEnvFrom`).
+Otherwise, restart the pod after each renewal yourself.
+
 ## Upgrading
 
 ### To 0.3.0
@@ -46,12 +64,25 @@ This release contains breaking changes:
   of silently using the existing Secret.
 * **The public server registration settings (`config.register*`) are only applied if `config.registerName` is
   set.**
-
-## TLS Certificate Renewal
-Mumble server reads the TLS certificate only on startup, so it does not pick up a certificate renewed by
-cert-manager. If [Reloader](https://github.com/stakater/Reloader) is installed in your cluster, set
-`reloader.enabled: true` and the pod is restarted when the TLS Secret (or `config.existingSecret`) changes.
-Otherwise, restart the pod after each renewal yourself.
+* **The Service `<fullname>` (not the `<fullname>-0` Service exposing the server) is now headless**, as
+  required for the `serviceName` of a StatefulSet. Kubernetes does not allow changing `clusterIP` of an
+  existing Service, so delete it before upgrading. This does not affect clients, they connect through the
+  `<fullname>-0` Service.
+  `<fullname>` is the release name if it contains `mumble-server` (e.g. `mumble-server` with the installation
+  example above), otherwise `<release-name>-mumble-server`. You can list the Services of a release with
+  `kubectl get service --namespace yournamespace -l app.kubernetes.io/instance=<release-name>`.
+  ```shell
+  $ kubectl delete service --namespace yournamespace <fullname>
+  ```
+  With Argo CD, you can instead sync the Service once with the `Replace=true` sync option.
+* **Values are validated with a JSON schema (`values.schema.json`).** Unknown keys (e.g. typos or renamed
+  values like `config.volumeStorageSize`) and invalid values now fail the installation. `config.port` must be
+  an integer (`port: 64738`, not `port: "64738"`).
+* **`tlsCertificate.certManager.issuerRef.kind` defaults to `ClusterIssuer`** and
+  `tlsCertificate.certManager.dnsNames` is required when using cert-manager.
+* **The Mumble server container requests `cpu: 50m` and `memory: 64Mi` by default.** Set `resources` to
+  override.
+* **Requires Kubernetes 1.27 or newer.**
 
 ## Additional Information Sources
 * [Mumble Docker Image](https://github.com/mumble-voip/mumble-docker)
