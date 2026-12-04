@@ -1,0 +1,23 @@
+suite: NOTES.txt
+templates:
+  - templates/NOTES.txt
+release:
+  name: test
+  namespace: default
+capabilities:
+  majorVersion: 1
+  minorVersion: 31
+tests:
+  - it: shows the LoadBalancer address and warns about the empty server password
+    asserts:
+      - matchRegexRaw:
+          pattern: svc -w test-mumble-server-0
+      - matchRegexRaw:
+          pattern: WARNING. config.serverPassword is empty
+
+  - it: uses the IP of the node running the pod for NodePort
+    set:
+      service.type: NodePort
+    asserts:
+      - matchRegexRaw:
+          pattern: get pod --namespace default test-mumble-server-0 -o jsonpath="\{\.status\.hostIP\}"

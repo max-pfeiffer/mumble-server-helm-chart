@@ -1,0 +1,367 @@
+suite: StatefulSet
+templates:
+  - templates/statefulset.yaml
+release:
+  name: test
+  namespace: default
+capabilities:
+  majorVersion: 1
+  minorVersion: 31
+tests:
+  - it: renders with default values
+    asserts:
+      - isKind:
+          of: StatefulSet
+      - equal:
+          path: spec.serviceName
+          value: test-mumble-server
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: ^mumblevoip/mumble-server:v
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - notExists:
+          path: spec.template.spec.initContainers
+      - notExists:
+          path: metadata.annotations
+      - exists:
+          path: spec.template.metadata.annotations["checksum/secret"]
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests
+          value:
+            cpu: 50m
+            memory: 64Mi
+      - equal:
+          path: spec.volumeClaimTemplates[0].spec.resources.requests.storage
+          value: 1Gi
+      - notExists:
+          path: spec.volumeClaimTemplates[0].spec.storageClassName
+      - notExists:
+          path: spec.template.spec.volumes
+
+  - it: quotes values containing special characters
+    set:
+      config.welcomeText: '<b>Say "hi"</b>: welcome'
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_WELCOME_TEXT
+            value: '<b>Say "hi"</b>: welcome'
+
+  - it: renders the port as number and as string
+    set:
+      config.port: 1234
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 1234
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_PORT
+            value: "1234"
+
+  - it: reads the passwords from the Secret created by the chart
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_SERVER_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: test-mumble-server
+                key: serverPassword
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_SUPERUSER_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: test-mumble-server
+                key: superUserPassword
+
+  - it: reads the passwords from an existing Secret and omits the checksum
+    set:
+      config.existingSecret: my-secret
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_SUPERUSER_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: my-secret
+                key: superUserPassword
+      - notExists:
+          path: spec.template.metadata.annotations
+
+  - it: does not configure public registration without registerName
+    set:
+      config.registerUrl: https://example.com
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_REGISTER_URL
+            value: https://example.com
+
+  - it: configures public registration with registerName
+    set:
+      config.registerName: My Server
+      config.registerUrl: https://example.com
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_REGISTER_NAME
+            value: My Server
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_REGISTER_URL
+            value: https://example.com
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_REGISTER_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: test-mumble-server
+                key: registerPassword
+                optional: true
+
+  - it: mounts an existing TLS Secret
+    set:
+      tlsCertificate.existingSecret.use: true
+      tlsCertificate.existingSecret.name: my-tls
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: tls-certificate
+            secret:
+              secretName: my-tls
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: tls-certificate
+            mountPath: /mumble/ssl
+            readOnly: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_SSL_CERT
+            value: /mumble/ssl/tls.crt
+
+  - it: mounts the TLS Secret created by cert-manager
+    set:
+      tlsCertificate.certManager.create: true
+      tlsCertificate.certManager.issuerRef.name: letsencrypt
+      tlsCertificate.certManager.dnsNames:
+        - mumble.example.com
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: tls-certificate
+            secret:
+              secretName: test-mumble-server-tls
+
+  - it: fails if both TLS options are enabled
+    set:
+      tlsCertificate.existingSecret.use: true
+      tlsCertificate.existingSecret.name: my-tls
+      tlsCertificate.certManager.create: true
+      tlsCertificate.certManager.issuerRef.name: letsencrypt
+      tlsCertificate.certManager.dnsNames:
+        - mumble.example.com
+    asserts:
+      - failedTemplate:
+          errorPattern: are mutually exclusive
+
+  - it: fails if the existing TLS Secret has no name
+    set:
+      tlsCertificate.existingSecret.use: true
+    asserts:
+      - failedTemplate:
+          errorPattern: tlsCertificate.existingSecret.name is required
+
+  - it: fails if cert-manager has no issuer name
+    set:
+      tlsCertificate.certManager.create: true
+      tlsCertificate.certManager.dnsNames:
+        - mumble.example.com
+    asserts:
+      - failedTemplate:
+          errorPattern: tlsCertificate.certManager.issuerRef.name is required
+
+  - it: fails if cert-manager has no DNS names
+    set:
+      tlsCertificate.certManager.create: true
+      tlsCertificate.certManager.issuerRef.name: letsencrypt
+    asserts:
+      - failedTemplate:
+          errorPattern: tlsCertificate.certManager.dnsNames must contain at least one DNS name
+
+  - it: adds Reloader annotations for all referenced Secrets and ConfigMaps
+    set:
+      reloader.enabled: true
+      tlsCertificate.existingSecret.use: true
+      tlsCertificate.existingSecret.name: my-tls
+      config.existingSecret: my-tls
+      extraEnvFrom:
+        - secretRef:
+            name: my-env-secret
+        - configMapRef:
+            name: my-env-config
+    asserts:
+      - equal:
+          path: metadata.annotations["secret.reloader.stakater.com/reload"]
+          value: my-tls,my-env-secret
+      - equal:
+          path: metadata.annotations["configmap.reloader.stakater.com/reload"]
+          value: my-env-config
+
+  - it: does not add Reloader annotations when disabled
+    set:
+      extraEnvFrom:
+        - configMapRef:
+            name: my-env-config
+    asserts:
+      - notExists:
+          path: metadata.annotations
+
+  - it: renders extraEnv and extraEnvFrom
+    set:
+      extraEnv:
+        - name: MUMBLE_CONFIG_TIMEOUT
+          value: "30"
+      extraEnvFrom:
+        - secretRef:
+            name: my-env-secret
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_TIMEOUT
+            value: "30"
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef:
+              name: my-env-secret
+
+  - it: rejects extraEnv variables already set by the chart, ignoring case and underscores
+    set:
+      extraEnv:
+        - name: MUMBLE_CONFIG_serverpassword
+          value: secret
+    asserts:
+      - failedTemplate:
+          errorPattern: MUMBLE_CONFIG_serverpassword is already set by the chart
+
+  - it: rejects duplicate extraEnv variables
+    set:
+      extraEnv:
+        - name: MUMBLE_CONFIG_TIMEOUT
+          value: "30"
+        - name: MUMBLE_CONFIG_TIME_OUT
+          value: "60"
+    asserts:
+      - failedTemplate:
+          errorPattern: MUMBLE_CONFIG_TIME_OUT is defined more than once
+
+  - it: allows MUMBLE_CONFIG_SSL_CERT in extraEnv without TLS values
+    set:
+      extraEnv:
+        - name: MUMBLE_CONFIG_SSL_CERT
+          value: /custom/tls.crt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_SSL_CERT
+            value: /custom/tls.crt
+
+  - it: configures the PersistentVolumeClaim
+    set:
+      persistence.size: 5Gi
+      persistence.storageClassName: fast
+      persistence.annotations:
+        backup: "true"
+      persistence.retentionPolicy:
+        whenDeleted: Retain
+    asserts:
+      - equal:
+          path: spec.volumeClaimTemplates[0].spec.storageClassName
+          value: fast
+      - equal:
+          path: spec.volumeClaimTemplates[0].spec.resources.requests.storage
+          value: 5Gi
+      - equal:
+          path: spec.volumeClaimTemplates[0].metadata.annotations.backup
+          value: "true"
+      - equal:
+          path: spec.persistentVolumeClaimRetentionPolicy.whenDeleted
+          value: Retain
+
+  - it: uses an existing PersistentVolumeClaim
+    set:
+      persistence.existingClaim: my-claim
+    asserts:
+      - notExists:
+          path: spec.volumeClaimTemplates
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            persistentVolumeClaim:
+              claimName: my-claim
+
+  - it: uses an emptyDir without persistence
+    set:
+      persistence.enabled: false
+    asserts:
+      - notExists:
+          path: spec.volumeClaimTemplates
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            emptyDir: {}
+
+  - it: renders additional volumes and volumeMounts
+    set:
+      volumes:
+        - name: extra
+          emptyDir: {}
+      volumeMounts:
+        - name: extra
+          mountPath: /extra
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: extra
+            emptyDir: {}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: extra
+            mountPath: /extra
+
+  - it: renders the init container when enabled
+    set:
+      initChownData.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].command[2]
+          value: chown -R 10000:10000 /data
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext.capabilities.add
+          value:
+            - CHOWN
+            - DAC_OVERRIDE
+            - FOWNER

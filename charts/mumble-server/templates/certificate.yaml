@@ -1,13 +1,18 @@
-{{ if .Values.tlsCertificate.certManager.create }}
+{{- if .Values.tlsCertificate.certManager.create }}
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
   name: {{ include "mumble-server.fullname" . }}
+  labels:
+    {{- include "mumble-server.labels" . | nindent 4 }}
 spec:
-  secretName: {{ include "mumble-server.fullname" . }}-tls
+  secretName: {{ include "mumble-server.tlsSecretName" . }}
   issuerRef:
     name: {{ .Values.tlsCertificate.certManager.issuerRef.name }}
     kind: {{ .Values.tlsCertificate.certManager.issuerRef.kind }}
+    {{- with .Values.tlsCertificate.certManager.issuerRef.group }}
+    group: {{ . }}
+    {{- end }}
   {{- with .Values.tlsCertificate.certManager.dnsNames }}
   dnsNames:
     {{- toYaml . | nindent 4 }}

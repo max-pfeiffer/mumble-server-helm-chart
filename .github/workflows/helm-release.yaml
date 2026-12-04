@@ -7,14 +7,21 @@ on:
     paths:
       - charts/**
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions: {}
+
 jobs:
   release:
     permissions:
       contents: write
     runs-on: ubuntu-24.04
     steps:
+      # Keeps the credentials, chart-releaser pushes the chart index to the gh-pages branch
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -24,6 +31,11 @@ jobs:
           git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
 
       - name: Run chart-releaser
-        uses: helm/chart-releaser-action@v1.7.0
+        uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957 # v1.9.0
+        with:
+          config: cr.yaml
+          # Don't fail if the release for the current chart version already exists, e.g. when only
+          # RELEASE-NOTES.md was edited after a release. Existing releases are not updated.
+          skip_existing: true
         env:
           CR_TOKEN: "${{ secrets.GITHUB_TOKEN }}"

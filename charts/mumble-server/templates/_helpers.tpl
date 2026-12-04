@@ -51,12 +51,93 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
-Create the name of the service account to use
+Name of the Secret containing serverPassword, superUserPassword and registerPassword
 */}}
-{{- define "mumble-server.serviceAccountName" -}}
-{{- if .Values.serviceAccount.create }}
-{{- default (include "mumble-server.fullname" .) .Values.serviceAccount.name }}
+{{- define "mumble-server.secretName" -}}
+{{- .Values.config.existingSecret | default (include "mumble-server.fullname" .) }}
+{{- end }}
+
+{{/*
+Returns "true" if TLS is enabled, empty string otherwise
+*/}}
+{{- define "mumble-server.tlsEnabled" -}}
+{{- if or .Values.tlsCertificate.existingSecret.use .Values.tlsCertificate.certManager.create }}true{{ end }}
+{{- end }}
+
+{{/*
+Name of the Secret containing the TLS certificate
+*/}}
+{{- define "mumble-server.tlsSecretName" -}}
+{{- if .Values.tlsCertificate.existingSecret.use }}
+{{- .Values.tlsCertificate.existingSecret.name }}
 {{- else }}
-{{- default "default" .Values.serviceAccount.name }}
+{{- printf "%s-tls" (include "mumble-server.fullname" .) }}
+{{- end }}
+{{- end }}
+
+{{/*
+Normalizes an environment variable name the same way as the entrypoint of the Mumble Docker image:
+for MUMBLE_CONFIG_* variables, the setting name is case-insensitive and underscores are ignored,
+e.g. MUMBLE_CONFIG_SERVER_PASSWORD and MUMBLE_CONFIG_serverpassword set the same setting.
+*/}}
+{{- define "mumble-server.normalizeEnvName" -}}
+{{- if hasPrefix "MUMBLE_CONFIG_" . }}
+{{- printf "MUMBLE_CONFIG_%s" (trimPrefix "MUMBLE_CONFIG_" . | upper | replace "_" "") }}
+{{- else }}
+{{- . }}
+{{- end }}
+{{- end }}
+
+{{/*
+Names of the environment variables set by the chart, which must not be set again with extraEnv
+*/}}
+{{- define "mumble-server.reservedEnvNames" -}}
+{{- $names := list
+  "MUMBLE_CONFIG_DB_DRIVER" "MUMBLE_CONFIG_WELCOME_TEXT" "MUMBLE_CONFIG_PORT" "MUMBLE_CONFIG_SERVER_PASSWORD"
+  "MUMBLE_CONFIG_BANDWIDTH" "MUMBLE_CONFIG_USERS" "MUMBLE_CONFIG_MESSAGE_BURST" "MUMBLE_CONFIG_MESSAGE_LIMIT"
+  "MUMBLE_CONFIG_ALLOW_PING" "MUMBLE_SUPERUSER_PASSWORD" "MUMBLE_VERBOSE" "MUMBLE_CHOWN_DATA" }}
+{{- if .Values.config.registerName }}
+{{- $names = concat $names (list "MUMBLE_CONFIG_REGISTER_NAME" "MUMBLE_CONFIG_REGISTER_PASSWORD" "MUMBLE_CONFIG_REGISTER_URL" "MUMBLE_CONFIG_REGISTER_HOSTNAME" "MUMBLE_CONFIG_REGISTER_LOCATION") }}
+{{- end }}
+{{- if include "mumble-server.tlsEnabled" . }}
+{{- $names = concat $names (list "MUMBLE_CONFIG_SSL_CERT" "MUMBLE_CONFIG_SSL_KEY") }}
+{{- end }}
+{{- $normalized := list }}
+{{- range $names }}
+{{- $normalized = append $normalized (include "mumble-server.normalizeEnvName" .) }}
+{{- end }}
+{{- toJson $normalized }}
+{{- end }}
+
+{{/*
+Validate values
+*/}}
+{{- define "mumble-server.validateValues" -}}
+{{- if and .Values.tlsCertificate.existingSecret.use .Values.tlsCertificate.certManager.create }}
+{{- fail "tlsCertificate.existingSecret.use and tlsCertificate.certManager.create are mutually exclusive, enable only one of them" }}
+{{- end }}
+{{- if and .Values.tlsCertificate.existingSecret.use (not .Values.tlsCertificate.existingSecret.name) }}
+{{- fail "tlsCertificate.existingSecret.name is required when tlsCertificate.existingSecret.use is true" }}
+{{- end }}
+{{- if and .Values.tlsCertificate.certManager.create (not .Values.tlsCertificate.certManager.issuerRef.name) }}
+{{- fail "tlsCertificate.certManager.issuerRef.name is required when tlsCertificate.certManager.create is true" }}
+{{- end }}
+{{- if and .Values.tlsCertificate.certManager.create (not .Values.tlsCertificate.certManager.issuerRef.kind) }}
+{{- fail "tlsCertificate.certManager.issuerRef.kind is required when tlsCertificate.certManager.create is true" }}
+{{- end }}
+{{- if and .Values.tlsCertificate.certManager.create (not .Values.tlsCertificate.certManager.dnsNames) }}
+{{- fail "tlsCertificate.certManager.dnsNames must contain at least one DNS name when tlsCertificate.certManager.create is true" }}
+{{- end }}
+{{- $reserved := include "mumble-server.reservedEnvNames" . | fromJsonArray }}
+{{- $seen := list }}
+{{- range .Values.extraEnv }}
+{{- $name := include "mumble-server.normalizeEnvName" .name }}
+{{- if has $name $reserved }}
+{{- fail (printf "extraEnv: %s is already set by the chart, use the corresponding value in values.yaml instead" .name) }}
+{{- end }}
+{{- if has $name $seen }}
+{{- fail (printf "extraEnv: %s is defined more than once (setting names of MUMBLE_CONFIG_* variables are case-insensitive and underscores are ignored)" .name) }}
+{{- end }}
+{{- $seen = append $seen $name }}
 {{- end }}
 {{- end }}

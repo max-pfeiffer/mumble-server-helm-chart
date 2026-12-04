@@ -1,16 +1,31 @@
-1. Get the application URL by running these commands:
-{{- if contains "NodePort" .Values.service.type }}
-  export NODE_PORT=$(kubectl get --namespace {{ .Release.Namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "mumble-server.fullname" . }})
-  export NODE_IP=$(kubectl get nodes --namespace {{ .Release.Namespace }} -o jsonpath="{.items[0].status.addresses[0].address}")
-  echo http://$NODE_IP:$NODE_PORT
-{{- else if contains "LoadBalancer" .Values.service.type }}
-     NOTE: It may take a few minutes for the LoadBalancer IP to be available.
-           You can watch its status by running 'kubectl get --namespace {{ .Release.Namespace }} svc -w {{ include "mumble-server.fullname" . }}'
-  export SERVICE_IP=$(kubectl get svc --namespace {{ .Release.Namespace }} {{ include "mumble-server.fullname" . }} --template "{{"{{ range (index .status.loadBalancer.ingress 0) }}{{.}}{{ end }}"}}")
-  echo http://$SERVICE_IP:{{ .Values.service.port }}
-{{- else if contains "ClusterIP" .Values.service.type }}
-  export POD_NAME=$(kubectl get pods --namespace {{ .Release.Namespace }} -l "app.kubernetes.io/name={{ include "mumble-server.name" . }},app.kubernetes.io/instance={{ .Release.Name }}" -o jsonpath="{.items[0].metadata.name}")
-  export CONTAINER_PORT=$(kubectl get pod --namespace {{ .Release.Namespace }} $POD_NAME -o jsonpath="{.spec.containers[0].ports[0].containerPort}")
-  echo "Visit http://127.0.0.1:8080 to use your application"
-  kubectl --namespace {{ .Release.Namespace }} port-forward $POD_NAME 8080:$CONTAINER_PORT
+Mumble server {{ .Chart.AppVersion }} has been deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+1. Get the server address:
+{{- $svc := printf "%s-0" (include "mumble-server.fullname" .) }}
+{{- if eq .Values.service.type "LoadBalancer" }}
+   NOTE: It may take a few minutes for the LoadBalancer IP to be available.
+         You can watch its status by running:
+         kubectl get --namespace {{ .Release.Namespace }} svc -w {{ $svc }}
+
+   export SERVICE_IP=$(kubectl get svc --namespace {{ .Release.Namespace }} {{ $svc }} -o jsonpath="{.status.loadBalancer.ingress[0]['ip','hostname']}")
+   echo "mumble://$SERVICE_IP:{{ .Values.service.port }}"
+{{- else if eq .Values.service.type "NodePort" }}
+   export NODE_PORT=$(kubectl get svc --namespace {{ .Release.Namespace }} {{ $svc }} -o jsonpath="{.spec.ports[?(@.name=='mumble-tcp')].nodePort}")
+   export NODE_IP=$(kubectl get pod --namespace {{ .Release.Namespace }} {{ include "mumble-server.fullname" . }}-0 -o jsonpath="{.status.hostIP}")
+   echo "mumble://$NODE_IP:$NODE_PORT"
+{{- else }}
+   The server is only reachable inside the cluster at:
+   mumble://{{ $svc }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+
+   Note: Mumble voice traffic uses UDP, which "kubectl port-forward" does not support.
+{{- end }}
+
+2. Get the SuperUser password:
+   kubectl get secret --namespace {{ .Release.Namespace }} {{ include "mumble-server.secretName" . }} -o jsonpath="{.data.superUserPassword}" | base64 -d; echo
+{{- if and (not .Values.config.existingSecret) (not .Values.config.superUserPassword) }}
+   (This password was generated randomly because config.superUserPassword is empty.)
+{{- end }}
+{{- if and (not .Values.config.existingSecret) (not .Values.config.serverPassword) }}
+
+WARNING: config.serverPassword is empty, anyone who knows the address can join this server.
 {{- end }}
