@@ -25,5 +25,10 @@ jobs:
 
       - name: Run chart-releaser
         uses: helm/chart-releaser-action@v1.7.0
+        with:
+          config: cr.yaml
+          # Don't fail if the release for the current chart version already exists, e.g. when only
+          # RELEASE-NOTES.md was edited after a release. Existing releases are not updated.
+          skip_existing: true
         env:
           CR_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
