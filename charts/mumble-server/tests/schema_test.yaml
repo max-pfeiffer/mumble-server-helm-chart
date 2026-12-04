@@ -28,3 +28,20 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: values don't meet the specifications
+
+  - it: rejects an unsupported database type
+    set:
+      database.type: mysql
+    asserts:
+      - failedTemplate:
+          errorPattern: values don't meet the specifications
+
+  - it: rejects an invalid PostgreSQL SSL mode
+    set:
+      database.type: postgresql
+      database.postgresql.host: db
+      database.postgresql.password: pw
+      database.postgresql.sslMode: on
+    asserts:
+      - failedTemplate:
+          errorPattern: values don't meet the specifications

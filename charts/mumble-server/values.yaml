@@ -130,6 +130,35 @@ volumeMounts: []
   #   mountPath: "/etc/foo"
   #   readOnly: true
 
+# Database of the Mumble server. SQLite is the default and recommended by the Mumble project. With PostgreSQL,
+# all data (users, channels, ACLs, bans and the generated server certificate) is stored in the database, and the
+# data volume only contains the configuration file generated on startup, so `persistence.enabled: false` is
+# sufficient. The chart does not deploy PostgreSQL, use e.g. [CloudNativePG](https://cloudnative-pg.io/).
+database:
+  # -- Database type: `sqlite` or `postgresql`
+  type: sqlite
+  postgresql:
+    # -- Hostname of the PostgreSQL server, e.g. `<cluster>-rw` for a CloudNativePG cluster. Required for `postgresql`.
+    host: ""
+    # -- Port of the PostgreSQL server
+    port: 5432
+    # -- Name of the database. It needs to exist with UTF8 encoding, Mumble creates the tables on startup.
+    database: mumble
+    # -- Database user. The user needs to be allowed to create tables, e.g. by owning the database.
+    username: mumble
+    # -- Password of the database user, stored in a Secret created by the chart. Ignored if `existingSecret` is set.
+    password: ""
+    # -- Name of an existing Secret with the password of the database user, e.g. the `<cluster>-app` Secret of
+    # a CloudNativePG cluster
+    existingSecret: ""
+    # -- Key of the password in `existingSecret`
+    existingSecretPasswordKey: password
+    # -- SSL mode of the connection (`disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full`), sets
+    # the libpq environment variable `PGSSLMODE`. Uses the libpq default `prefer` if empty. `verify-ca` and
+    # `verify-full` need the CA certificate of the server: mount it with `volumes` and `volumeMounts` and set its
+    # path with the environment variable `PGSSLROOTCERT` in `extraEnv`, see the example in the chart repository.
+    sslMode: ""
+
 # Persistent storage for the SQLite database and the generated server configuration.
 # Note: Kubernetes does not allow changing volumeClaimTemplates of an existing StatefulSet. Changing
 # enabled, existingClaim, size, storageClassName, accessModes or annotations after installation requires

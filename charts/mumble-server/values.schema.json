@@ -74,6 +74,30 @@
     "extraEnvFrom": { "type": "array", "items": { "type": "object" } },
     "volumes": { "type": "array", "items": { "type": "object" } },
     "volumeMounts": { "type": "array", "items": { "type": "object" } },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "enum": ["sqlite", "postgresql"] },
+        "postgresql": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": { "type": "string" },
+            "port": { "$ref": "#/definitions/port" },
+            "database": { "type": "string", "minLength": 1 },
+            "username": { "type": "string", "minLength": 1 },
+            "password": { "type": "string" },
+            "existingSecret": { "type": "string" },
+            "existingSecretPasswordKey": { "type": "string", "minLength": 1 },
+            "sslMode": {
+              "type": "string",
+              "enum": ["", "disable", "allow", "prefer", "require", "verify-ca", "verify-full"]
+            }
+          }
+        }
+      }
+    },
     "persistence": {
       "type": "object",
       "additionalProperties": false,

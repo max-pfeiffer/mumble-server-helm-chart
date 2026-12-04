@@ -1,6 +1,7 @@
 {{- include "mumble-server.validateValues" . }}
 {{- $secretName := include "mumble-server.secretName" . }}
 {{- $tlsEnabled := include "mumble-server.tlsEnabled" . }}
+{{- $postgresql := include "mumble-server.postgresqlEnabled" . }}
 {{- $reloadSecrets := list }}
 {{- $reloadConfigMaps := list }}
 {{- if .Values.reloader.enabled }}
@@ -9,6 +10,9 @@
 {{- end }}
 {{- if .Values.config.existingSecret }}
 {{- $reloadSecrets = append $reloadSecrets .Values.config.existingSecret }}
+{{- end }}
+{{- if and $postgresql .Values.database.postgresql.existingSecret }}
+{{- $reloadSecrets = append $reloadSecrets .Values.database.postgresql.existingSecret }}
 {{- end }}
 {{- range .Values.extraEnvFrom }}
 {{- with .secretRef }}
@@ -46,11 +50,15 @@ spec:
   {{- end }}
   template:
     metadata:
-      {{- if or (not .Values.config.existingSecret) .Values.podAnnotations }}
+      {{- $postgresqlChartSecret := and $postgresql (not .Values.database.postgresql.existingSecret) }}
+      {{- if or (not .Values.config.existingSecret) $postgresqlChartSecret .Values.podAnnotations }}
       annotations:
-        {{- if not .Values.config.existingSecret }}
         {{- /* Restart the pod when passwords change, Mumble only reads them on startup */}}
+        {{- if not .Values.config.existingSecret }}
         checksum/secret: {{ pick .Values.config "serverPassword" "superUserPassword" "registerPassword" | toJson | sha256sum }}
+        {{- end }}
+        {{- if $postgresqlChartSecret }}
+        checksum/postgresql-secret: {{ .Values.database.postgresql.password | sha256sum }}
         {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
@@ -113,8 +121,31 @@ spec:
               containerPort: {{ .Values.config.port | int }}
               protocol: UDP
           env:
+            {{- if $postgresql }}
+            {{- /* QPSQL is understood by Mumble 1.5 and 1.6 */}}
+            - name: MUMBLE_CONFIG_DB_DRIVER
+              value: "QPSQL"
+            - name: MUMBLE_CONFIG_DATABASE
+              value: {{ .Values.database.postgresql.database | quote }}
+            - name: MUMBLE_CONFIG_DB_HOST
+              value: {{ .Values.database.postgresql.host | quote }}
+            - name: MUMBLE_CONFIG_DB_PORT
+              value: {{ .Values.database.postgresql.port | quote }}
+            - name: MUMBLE_CONFIG_DB_USERNAME
+              value: {{ .Values.database.postgresql.username | quote }}
+            - name: MUMBLE_CONFIG_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mumble-server.postgresqlSecretName" . }}
+                  key: {{ include "mumble-server.postgresqlSecretKey" . }}
+            {{- with .Values.database.postgresql.sslMode }}
+            - name: PGSSLMODE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- else }}
             - name: MUMBLE_CONFIG_DB_DRIVER
               value: "QSQLITE"
+            {{- end }}
             - name: MUMBLE_CONFIG_WELCOME_TEXT
               value: {{ .Values.config.welcomeText | quote }}
             - name: MUMBLE_CONFIG_PORT
