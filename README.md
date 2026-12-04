@@ -14,6 +14,32 @@ $ helm repo add mumble-server https://max-pfeiffer.github.io/mumble-server-helm-
 $ helm install mumble-server mumble-server/mumble-server --values your_values.yaml --namespace yournamespace 
 ```
 
+## Upgrading
+
+### To 0.3.0
+This release contains breaking changes:
+
+* **`config.serverPassword` now defaults to empty.** The previous default was `supersecret`. If you relied on
+  that default, your server becomes joinable without a password after upgrading. Set `config.serverPassword`
+  (or use `config.existingSecret`) to keep it protected.
+* **`config.superUserPassword` now defaults to empty, and a random password is generated.** The previous
+  default was `extremelysecret`. The generated password is stored in the release Secret and kept on upgrades.
+  The install notes (`helm get notes <release-name>`) show how to retrieve it. With the installation example
+  above, this is:
+  ```shell
+  $ kubectl get secret --namespace yournamespace mumble-server -o jsonpath="{.data.superUserPassword}" | base64 -d
+  ```
+  If you deploy with `helm template` or a GitOps tool like Argo CD, Helm cannot read the existing Secret and
+  generates a new password on every render. In that case set `config.superUserPassword` or
+  `config.existingSecret` explicitly.
+* **The init container which changes ownership of the data volume is now disabled by default.** The volume is
+  made writable via `podSecurityContext.fsGroup` instead. Existing volumes already have the correct ownership.
+  For new installations on storage that does not support `fsGroup` (e.g. `hostPath` volumes, which the k3s
+  `local-path` provisioner creates by default, or some NFS/CSI drivers), set `initChownData.enabled: true`.
+* **`service.externalTrafficPolicy` now defaults to `Local`** for service types `LoadBalancer` and `NodePort`.
+  This preserves client source IPs, which Mumble needs for IP bans. Traffic is then only accepted on the node
+  running the pod; set it to `Cluster` if your load balancer setup does not support this.
+
 ## Additional Information Sources
 * [Mumble Docker Image](https://github.com/mumble-voip/mumble-docker)
 * [mumble-server.ini](https://github.com/mumble-voip/mumble/blob/master/auxiliary_files/mumble-server.ini)

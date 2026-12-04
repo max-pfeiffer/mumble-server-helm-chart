@@ -30,16 +30,32 @@ spec:
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if .Values.initChownData.enabled }}
       initContainers:
-        - name: adjust-volume-file-permissions
-          image: alpine:3.23
+        - name: chown-data
+          image: "{{ .Values.initChownData.image.repository }}:{{ .Values.initChownData.image.tag }}"
+          imagePullPolicy: {{ .Values.initChownData.image.pullPolicy }}
           command:
             - "/bin/sh"
             - "-c"
-            - "chown -R 10000:10000 /data"
+            - "chown -R {{ .Values.securityContext.runAsUser | default 10000 }}:{{ .Values.securityContext.runAsGroup | default 10000 }} /data"
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER"]
+            seccompProfile:
+              type: RuntimeDefault
+          {{- with .Values.initChownData.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           volumeMounts:
             - name: data
               mountPath: "/data"
+      {{- end }}
       containers:
         - name: {{ .Chart.Name }}
           {{- with .Values.securityContext }}
@@ -59,37 +75,37 @@ spec:
             - name: MUMBLE_CONFIG_DB_DRIVER
               value: "QSQLITE"
             - name: MUMBLE_CONFIG_WELCOME_TEXT
-              value: "{{ .Values.config.welcomeText }}"
+              value: {{ .Values.config.welcomeText | quote }}
             - name: MUMBLE_CONFIG_PORT
-              value: "{{ .Values.config.port }}"
+              value: {{ .Values.config.port | quote }}
             - name: MUMBLE_CONFIG_SERVER_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.config.existingSecret | default (include "mumble-server.fullname" .) }}
                   key: serverPassword
             - name: MUMBLE_CONFIG_BANDWIDTH
-              value: "{{ .Values.config.bandwidth }}"
+              value: {{ .Values.config.bandwidth | quote }}
             - name: MUMBLE_CONFIG_USERS
-              value: "{{ .Values.config.users }}"
+              value: {{ .Values.config.users | quote }}
             - name: MUMBLE_CONFIG_MESSAGE_BURST
-              value: "{{ .Values.config.messageBurst }}"
+              value: {{ .Values.config.messageBurst | quote }}
             - name: MUMBLE_CONFIG_MESSAGE_LIMIT
-              value: "{{ .Values.config.messageLimit }}"
+              value: {{ .Values.config.messageLimit | quote }}
             - name: MUMBLE_CONFIG_ALLOW_PING
-              value: "{{ .Values.config.allowPing }}"
+              value: {{ .Values.config.allowPing | quote }}
             - name: MUMBLE_CONFIG_REGISTER_NAME
-              value: "{{ .Values.config.registerName }}"
+              value: {{ .Values.config.registerName | quote }}
             - name: MUMBLE_CONFIG_REGISTER_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.config.existingSecret | default (include "mumble-server.fullname" .) }}
                   key: registerPassword
             - name: MUMBLE_CONFIG_REGISTER_URL
-              value: "{{ .Values.config.registerUrl }}"
+              value: {{ .Values.config.registerUrl | quote }}
             - name: MUMBLE_CONFIG_REGISTER_HOSTNAME
-              value: "{{ .Values.config.registerHostname }}"
+              value: {{ .Values.config.registerHostname | quote }}
             - name: MUMBLE_CONFIG_REGISTER_LOCATION
-              value: "{{ .Values.config.registerLocation }}"
+              value: {{ .Values.config.registerLocation | quote }}
             {{- if or (eq .Values.tlsCertificate.existingSecret.use true) (eq .Values.tlsCertificate.certManager.create true)  }}
             - name: MUMBLE_CONFIG_SSL_CERT
               value: "/mumble/ssl/tls.crt"
@@ -102,7 +118,7 @@ spec:
                   name: {{ .Values.config.existingSecret | default (include "mumble-server.fullname" .) }}
                   key: superUserPassword
             - name: MUMBLE_VERBOSE
-              value: "{{ .Values.config.verboseLogging }}"
+              value: {{ .Values.config.verboseLogging | quote }}
             - name: MUMBLE_CHOWN_DATA
               value: "false"
           livenessProbe:

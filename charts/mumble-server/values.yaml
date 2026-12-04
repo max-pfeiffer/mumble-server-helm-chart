@@ -25,6 +25,8 @@ podLabels: {}
 
 podSecurityContext:
   fsGroup: 10000
+  # Only re-apply group ownership when the volume root does not already match fsGroup
+  fsGroupChangePolicy: OnRootMismatch
 
 securityContext:
   runAsNonRoot: true
@@ -42,6 +44,13 @@ service:
   type: LoadBalancer
   # This sets the ports more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/#field-spec-ports
   port: 64738
+  # "Local" preserves the client source IP, which Mumble needs for IP bans and per-IP limits.
+  # Only applies to service types LoadBalancer and NodePort.
+  externalTrafficPolicy: Local
+  # Only applies to service type LoadBalancer
+  loadBalancerClass: ""
+  loadBalancerIP: ""
+  loadBalancerSourceRanges: []
   metadata:
     labels: {}
     annotations: {}
@@ -71,6 +80,19 @@ volumeMounts: []
   #   mountPath: "/etc/foo"
   #   readOnly: true
 
+# Optional init container which runs as root (with only the CHOWN, DAC_OVERRIDE and FOWNER capabilities)
+# and changes ownership of the data volume to the user configured in securityContext.
+# Usually not needed, podSecurityContext.fsGroup makes the volume writable for most storage drivers.
+# Enable it only if your storage driver does not support fsGroup. Note that it is not
+# compatible with the "restricted" Pod Security Standard.
+initChownData:
+  enabled: false
+  image:
+    repository: alpine
+    tag: "3.23"
+    pullPolicy: IfNotPresent
+  resources: {}
+
 nodeSelector: {}
 
 tolerations: []
@@ -96,14 +118,17 @@ config:
   # Server configuration
   welcomeText: "Hello!"
   port: "64738"
-  serverPassword: "supersecret"
+  # Password required to join the server. Leave empty for a server without password.
+  serverPassword: ""
   bandwidth: "558000"
   users: "100"
   messageBurst: "5"
   messageLimit: "1"
   allowPing: "true"
   # Docker image specific configuration
-  superUserPassword: "extremelysecret"
+  # Password for the SuperUser account. If empty, a random password is generated on install
+  # and kept on upgrades. See NOTES output for how to retrieve it.
+  superUserPassword: ""
   verboseLogging: "false"
   # Public server registration: to enable public server registration, the serverpassword must be blank, and
   # this must all be filled out.
@@ -113,6 +138,6 @@ config:
   registerHostname: ""
   registerLocation: ""
   # Name of an existing secret containing serverPassword, superUserPassword and registerPassword.
-  # If this is set, databasePassword, serverPassword and superUserPassword in values.yaml will be ignored.
+  # If this is set, serverPassword, superUserPassword and registerPassword in values.yaml will be ignored.
   existingSecret: ""
   volumeStorageSize: 1Gi
