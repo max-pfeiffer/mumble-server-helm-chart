@@ -4,7 +4,7 @@ description: Mumble server, a low-latency, high quality voice chat server, runni
 type: application
 # Chart version, also the tag of the channel provisioner image. Set by release-please from the commit messages
 # (Conventional Commits), don't change it manually.
-version: 1.1.0  # x-release-please-version
+version: 1.2.0  # x-release-please-version
 # Version of the Mumble server image (https://hub.docker.com/r/mumblevoip/mumble-server)
 appVersion: "v1.5.939"
 # Mixed TCP/UDP LoadBalancer services and persistentVolumeClaimRetentionPolicy need Kubernetes >= 1.27
