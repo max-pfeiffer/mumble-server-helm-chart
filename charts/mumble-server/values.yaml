@@ -232,6 +232,8 @@ channels:
     #     - name: Team B
     # - name: AFK
     #   position: 100
+  # The defaults of `provisioner` are repeated in the template helper "mumble-server.provisioner" (_helpers.tpl),
+  # which uses them if they are missing after `helm upgrade --reuse-values`
   provisioner:
     image:
       # -- Image of the sidecar container which creates the channels

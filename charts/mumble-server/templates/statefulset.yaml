@@ -3,6 +3,7 @@
 {{- $tlsEnabled := include "mumble-server.tlsEnabled" . }}
 {{- $postgresql := include "mumble-server.postgresqlEnabled" . }}
 {{- $channels := include "mumble-server.channelsEnabled" . }}
+{{- $provisioner := include "mumble-server.provisioner" . | fromJson }}
 {{- $reloadSecrets := list }}
 {{- $reloadConfigMaps := list }}
 {{- if .Values.reloader.enabled }}
@@ -113,8 +114,8 @@ spec:
         when containers restart. The Mumble Docker image reads /run/secrets/MUMBLE_CONFIG_* files as settings.
         */}}
         - name: ice-secret
-          image: "{{ .Values.channels.provisioner.image.repository }}:{{ .Values.channels.provisioner.image.tag | default .Chart.Version }}"
-          imagePullPolicy: {{ .Values.channels.provisioner.image.pullPolicy }}
+          image: {{ $provisioner.image | quote }}
+          imagePullPolicy: {{ $provisioner.pullPolicy }}
           args:
             - "--init-secret"
             - "/run/secrets/MUMBLE_CONFIG_ICESECRETREAD"
@@ -123,7 +124,7 @@ spec:
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.channels.provisioner.resources }}
+          {{- with $provisioner.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
@@ -132,8 +133,8 @@ spec:
               mountPath: "/run/secrets"
         {{- /* Native sidecar container: starts before and runs alongside the Mumble server container */}}
         - name: channel-provisioner
-          image: "{{ .Values.channels.provisioner.image.repository }}:{{ .Values.channels.provisioner.image.tag | default .Chart.Version }}"
-          imagePullPolicy: {{ .Values.channels.provisioner.image.pullPolicy }}
+          image: {{ $provisioner.image | quote }}
+          imagePullPolicy: {{ $provisioner.pullPolicy }}
           restartPolicy: Always
           {{- with .Values.securityContext }}
           securityContext:
@@ -150,7 +151,7 @@ spec:
           No readiness probe on purpose: the readiness of a sidecar container counts for the pod, a failing probe
           would remove the Mumble server from the Service endpoints and disconnect all users.
           */}}
-          {{- with .Values.channels.provisioner.resources }}
+          {{- with $provisioner.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
@@ -262,6 +263,14 @@ spec:
             */}}
             - name: MUMBLE_CONFIG_ICE
               value: '"tcp -h 127.0.0.1 -p 6502"'
+            {{- else if not (include "mumble-server.extraEnvSetsIce" .) }}
+            {{- /*
+            The Mumble Docker image enables Ice on localhost without secret by default, which is reachable with
+            kubectl port-forward. Disabled, as nothing in the pod uses it. Can be enabled with MUMBLE_CONFIG_ICE in
+            extraEnv.
+            */}}
+            - name: MUMBLE_CONFIG_ICE
+              value: ""
             {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}

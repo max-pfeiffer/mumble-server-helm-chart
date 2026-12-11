@@ -730,3 +730,78 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: needs Kubernetes 1.29 or later
+
+  # "helm upgrade --reuse-values" from a chart version before 1.1.0 reuses the values of the release, which have no
+  # "channels" key, instead of the defaults of values.yaml. Setting a value to null removes it.
+  - it: renders without channels values (helm upgrade --reuse-values from 1.0.0)
+    set:
+      channels: null
+    asserts:
+      - isKind:
+          of: StatefulSet
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: uses the default provisioner settings if only channels.tree is set (helm upgrade --reuse-values from 1.0.0)
+    set:
+      channels:
+        tree:
+          - name: Lobby
+        provisioner: null
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].image
+          pattern: ^ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:\d+\.\d+\.\d+$
+      - matchRegex:
+          path: spec.template.spec.initContainers[1].image
+          pattern: ^ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:\d+\.\d+\.\d+$
+      - equal:
+          path: spec.template.spec.initContainers[1].imagePullPolicy
+          value: IfNotPresent
+      - equal:
+          path: spec.template.spec.initContainers[1].resources
+          value:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+
+  - it: uses the default image repository if only the provisioner image tag is set
+    set:
+      channels:
+        tree:
+          - name: Lobby
+        provisioner:
+          image:
+            tag: dev
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[1].image
+          value: ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:dev
+      - equal:
+          path: spec.template.spec.initContainers[1].imagePullPolicy
+          value: IfNotPresent
+
+  - it: disables Ice without channels
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_ICE
+            value: ""
+
+  - it: allows enabling Ice in extraEnv without channels
+    set:
+      extraEnv:
+        - name: MUMBLE_CONFIG_ice
+          value: '"tcp -h 127.0.0.1 -p 6502"'
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_ice
+            value: '"tcp -h 127.0.0.1 -p 6502"'
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_ICE
+            value: ""

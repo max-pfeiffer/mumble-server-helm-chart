@@ -101,10 +101,40 @@ password
 {{- end }}
 
 {{/*
-Returns "true" if channels are created by the channel provisioner sidecar, empty string otherwise
+Returns "true" if channels are created by the channel provisioner sidecar, empty string otherwise.
+"channels" can be missing after "helm upgrade --reuse-values" from a chart version before 1.1.0, which reuses the
+values of the release without the defaults of values.yaml.
 */}}
 {{- define "mumble-server.channelsEnabled" -}}
-{{- if .Values.channels.tree }}true{{ end }}
+{{- if (.Values.channels | default (dict)).tree }}true{{ end }}
+{{- end }}
+
+{{/*
+Settings of the channel provisioner as JSON object with "image", "pullPolicy" and "resources". Falls back to the
+defaults of values.yaml for settings which are missing, e.g. after "helm upgrade --reuse-values" from a chart
+version before 1.1.0 with only channels.tree set.
+*/}}
+{{- define "mumble-server.provisioner" -}}
+{{- $provisioner := (.Values.channels | default (dict)).provisioner | default (dict) }}
+{{- $image := $provisioner.image | default (dict) }}
+{{- $resources := $provisioner.resources }}
+{{- if not (hasKey $provisioner "resources") }}
+{{- $resources = dict "requests" (dict "cpu" "10m" "memory" "32Mi") }}
+{{- end }}
+{{- dict
+  "image" (printf "%s:%s" ($image.repository | default "ghcr.io/max-pfeiffer/mumble-server-channel-provisioner") ($image.tag | default .Chart.Version))
+  "pullPolicy" ($image.pullPolicy | default "IfNotPresent")
+  "resources" ($resources | default (dict))
+  | toJson }}
+{{- end }}
+
+{{/*
+Returns "true" if extraEnv sets the Ice endpoint of the Mumble server (MUMBLE_CONFIG_ICE), empty string otherwise
+*/}}
+{{- define "mumble-server.extraEnvSetsIce" -}}
+{{- range .Values.extraEnv }}
+{{- if eq (include "mumble-server.normalizeEnvName" .name) "MUMBLE_CONFIG_ICE" }}true{{ end }}
+{{- end }}
 {{- end }}
 
 {{/*

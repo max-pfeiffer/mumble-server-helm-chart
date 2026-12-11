@@ -155,6 +155,24 @@ and ConfigMaps/Secrets referenced in `extraEnvFrom`).
 Otherwise, restart the pod after each renewal yourself.
 
 ## Upgrading
+Upgrade with your values file, like the installation:
+```shell
+$ helm upgrade mumble-server mumble-server/mumble-server --values your_values.yaml --namespace yournamespace
+```
+Avoid `--reuse-values`: it reuses the values of the installed release without the defaults of new settings in the
+new chart version. Use `--reset-then-reuse-values` instead if you don't have a values file.
+
+If the pod doesn't become ready after an upgrade, roll back with `helm rollback`. If the pod is still not running
+afterwards (e.g. because an image cannot be pulled or an init container fails), delete it with
+`kubectl delete pod --namespace yournamespace <release name>-mumble-server-0`. Kubernetes does not replace a pod of
+a StatefulSet which never became ready, even after a rollback (see
+[forced rollback](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#forced-rollback)).
+
+### To 1.1.0
+No manual steps when upgrading from 1.0.0. The Ice interface of the Mumble server is now disabled unless channels
+are configured in `channels.tree`. The Mumble Docker image enabled it on `127.0.0.1` without a secret, which anyone
+who can use `kubectl port-forward` on the pod could reach. If you use Ice yourself, enable it again with
+`MUMBLE_CONFIG_ICE` in `extraEnv` (and set `MUMBLE_CONFIG_ICESECRETWRITE`).
 
 ### To 1.0.0
 No breaking changes and no manual steps when upgrading from 0.3.0. When upgrading from an older version, read
