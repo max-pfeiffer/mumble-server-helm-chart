@@ -1,0 +1,31 @@
+name: Scan Channel Provisioner Image
+
+# Scans the published channel provisioner image of the current chart version for vulnerabilities found after its
+# release. A failed run is reported to the maintainers by GitHub. To fix it, release a new chart version: the
+# release workflow builds a new image, which installs the available Debian security updates.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  scan:
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan image
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' charts/mumble-server/Chart.yaml)"
+          make image-scan-remote TAG="$version"

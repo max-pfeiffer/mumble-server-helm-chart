@@ -1,0 +1,34 @@
+# Image of the sidecar container which creates the channels configured in the Helm chart (values `channels.tree`)
+# through the Ice interface of the Mumble server. Built with podman, see the image targets in the Makefile at the
+# repository root. Published as ghcr.io/max-pfeiffer/mumble-server-channel-provisioner with the chart version as tag
+# by the release workflow.
+#
+# Debian packages the Python bindings of ZeroC Ice 3.7, the same Ice version the Mumble server image uses.
+# PyPI has no Linux wheels of zeroc-ice, installing it with pip would compile Ice from source.
+# Fully qualified, podman does not resolve short names without a configured registry. Pinned by digest for
+# reproducible builds, update it with "make image-update-base" (requires a new chart version, like any image change).
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+
+LABEL org.opencontainers.image.source="https://github.com/max-pfeiffer/mumble-server-helm-chart" \
+      org.opencontainers.image.description="Creates Mumble server channels configured in the mumble-server Helm chart" \
+      org.opencontainers.image.licenses="MIT"
+
+# The upgrade installs security updates released after the base image, the image is only built once per chart
+# version. Checked by "make image-scan".
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && apt-get install --no-install-recommends -y python3 python3-zeroc-ice zeroc-ice-slice \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY MumbleServer.ice provision_channels.py /app/
+
+# Fails the build if the slice file cannot be loaded
+RUN python3 -c 'import Ice; Ice.loadSlice("", ["-I" + (Ice.getSliceDir() or "/usr/share/ice/slice"), "/app/MumbleServer.ice"]); import MumbleServer; MumbleServer.MetaPrx'
+
+# Same user as the Mumble server container
+USER 10000:10000
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+ENTRYPOINT ["python3", "/app/provision_channels.py"]

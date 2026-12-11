@@ -101,6 +101,61 @@ password
 {{- end }}
 
 {{/*
+Returns "true" if channels are created by the channel provisioner sidecar, empty string otherwise.
+"channels" can be missing after "helm upgrade --reuse-values" from a chart version before 1.1.0, which reuses the
+values of the release without the defaults of values.yaml.
+*/}}
+{{- define "mumble-server.channelsEnabled" -}}
+{{- if (.Values.channels | default (dict)).tree }}true{{ end }}
+{{- end }}
+
+{{/*
+Settings of the channel provisioner as JSON object with "image", "pullPolicy" and "resources". Falls back to the
+defaults of values.yaml for settings which are missing, e.g. after "helm upgrade --reuse-values" from a chart
+version before 1.1.0 with only channels.tree set.
+*/}}
+{{- define "mumble-server.provisioner" -}}
+{{- $provisioner := (.Values.channels | default (dict)).provisioner | default (dict) }}
+{{- $image := $provisioner.image | default (dict) }}
+{{- $resources := $provisioner.resources }}
+{{- if not (hasKey $provisioner "resources") }}
+{{- $resources = dict "requests" (dict "cpu" "10m" "memory" "32Mi") }}
+{{- end }}
+{{- dict
+  "image" (printf "%s:%s" ($image.repository | default "ghcr.io/max-pfeiffer/mumble-server-channel-provisioner") ($image.tag | default .Chart.Version))
+  "pullPolicy" ($image.pullPolicy | default "IfNotPresent")
+  "resources" ($resources | default (dict))
+  | toJson }}
+{{- end }}
+
+{{/*
+Returns "true" if extraEnv sets the Ice endpoint of the Mumble server (MUMBLE_CONFIG_ICE), empty string otherwise
+*/}}
+{{- define "mumble-server.extraEnvSetsIce" -}}
+{{- range .Values.extraEnv }}
+{{- if eq (include "mumble-server.normalizeEnvName" .name) "MUMBLE_CONFIG_ICE" }}true{{ end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Validates a list of channels and their children recursively. Fails if names of sibling channels are not unique.
+Outputs one "x" per channel marked as default channel.
+Parameters: dict with "channels" (list of channels) and "path" (path of the parent channel)
+*/}}
+{{- define "mumble-server.validateChannels" -}}
+{{- $names := list }}
+{{- range .channels }}
+{{- $path := printf "%s/%s" $.path .name }}
+{{- if has .name $names }}
+{{- fail (printf "channels.tree: channel %s is defined more than once, channel names must be unique within the same parent channel" $path) }}
+{{- end }}
+{{- $names = append $names .name }}
+{{- if .default }}x{{ end }}
+{{- include "mumble-server.validateChannels" (dict "channels" (.children | default list) "path" $path) }}
+{{- end }}
+{{- end }}
+
+{{/*
 Normalizes an environment variable name the same way as the entrypoint of the Mumble Docker image:
 for MUMBLE_CONFIG_* variables, the setting name is case-insensitive and underscores are ignored,
 e.g. MUMBLE_CONFIG_SERVER_PASSWORD and MUMBLE_CONFIG_serverpassword set the same setting.
@@ -126,6 +181,9 @@ Names of the environment variables set by the chart, which must not be set again
 {{- end }}
 {{- if include "mumble-server.tlsEnabled" . }}
 {{- $names = concat $names (list "MUMBLE_CONFIG_SSL_CERT" "MUMBLE_CONFIG_SSL_KEY") }}
+{{- end }}
+{{- if include "mumble-server.channelsEnabled" . }}
+{{- $names = concat $names (list "MUMBLE_CONFIG_ICE" "MUMBLE_CONFIG_ICESECRETREAD" "MUMBLE_CONFIG_ICESECRETWRITE") }}
 {{- end }}
 {{- if include "mumble-server.postgresqlEnabled" . }}
 {{- $names = concat $names (list "MUMBLE_CONFIG_DATABASE" "MUMBLE_CONFIG_DB_HOST" "MUMBLE_CONFIG_DB_PORT" "MUMBLE_CONFIG_DB_USERNAME" "MUMBLE_CONFIG_DB_PASSWORD") }}
@@ -165,6 +223,22 @@ Validate values
 {{- end }}
 {{- if not (or .Values.database.postgresql.existingSecret .Values.database.postgresql.password) }}
 {{- fail "database.postgresql.password or database.postgresql.existingSecret is required when database.type is postgresql" }}
+{{- end }}
+{{- end }}
+{{- if include "mumble-server.channelsEnabled" . }}
+{{- if semverCompare "<1.29.0-0" .Capabilities.KubeVersion.Version }}
+{{- fail "channels.tree needs Kubernetes 1.29 or later (native sidecar containers)" }}
+{{- end }}
+{{- $defaults := include "mumble-server.validateChannels" (dict "channels" .Values.channels.tree "path" "") | len }}
+{{- if gt $defaults 1 }}
+{{- fail "channels.tree: only one channel can be the default channel" }}
+{{- end }}
+{{- if gt $defaults 0 }}
+{{- range .Values.extraEnv }}
+{{- if eq (include "mumble-server.normalizeEnvName" .name) "MUMBLE_CONFIG_DEFAULTCHANNEL" }}
+{{- fail (printf "extraEnv: %s conflicts with the default channel set in channels.tree, remove one of them" .name) }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- $reserved := include "mumble-server.reservedEnvNames" . | fromJsonArray }}

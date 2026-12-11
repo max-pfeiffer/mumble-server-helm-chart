@@ -518,3 +518,290 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: MUMBLE_CONFIG_DBHOST is already set by the chart
+
+  - it: adds the channel provisioner sidecar if channels are configured
+    set:
+      channels.tree:
+        - name: Lobby
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: channel-provisioner
+      - equal:
+          path: spec.template.spec.initContainers[1].restartPolicy
+          value: Always
+      - matchRegex:
+          path: spec.template.spec.initContainers[1].image
+          pattern: ^ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:\d+\.\d+\.\d+$
+      - equal:
+          path: spec.template.spec.initContainers[1].securityContext.runAsUser
+          value: 10000
+      - contains:
+          path: spec.template.spec.initContainers[1].volumeMounts
+          content:
+            name: channels
+            mountPath: /config
+            readOnly: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_ICE
+            value: '"tcp -h 127.0.0.1 -p 6502"'
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: channels
+            configMap:
+              name: test-mumble-server-channels
+      # Changes of the channels are applied without restarting the pod
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/channels"]
+      - contains:
+          path: spec.template.spec.initContainers[1].env
+          content:
+            name: ICE_SECRET_FILE
+            value: /run/secrets/MUMBLE_CONFIG_ICESECRETWRITE
+      - contains:
+          path: spec.template.spec.initContainers[1].volumeMounts
+          content:
+            name: ice-secret
+            mountPath: /run/secrets
+            readOnly: true
+      # A failing sidecar must not make the pod not ready
+      - notExists:
+          path: spec.template.spec.initContainers[1].readinessProbe
+
+  - it: protects Ice with a secret generated per pod
+    set:
+      channels.tree:
+        - name: Lobby
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: ice-secret
+      - notExists:
+          path: spec.template.spec.initContainers[0].restartPolicy
+      - equal:
+          path: spec.template.spec.initContainers[0].args
+          value:
+            - --init-secret
+            - /run/secrets/MUMBLE_CONFIG_ICESECRETREAD
+            - /run/secrets/MUMBLE_CONFIG_ICESECRETWRITE
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].image
+          pattern: ^ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:\d+\.\d+\.\d+$
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext.runAsUser
+          value: 10000
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          value:
+            - name: ice-secret
+              mountPath: /run/secrets
+      # Read by the entrypoint of the Mumble Docker image as icesecretread and icesecretwrite
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: ice-secret
+            mountPath: /run/secrets
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: ice-secret
+            emptyDir:
+              medium: Memory
+              sizeLimit: 1Mi
+
+  - it: does not configure Ice without channels
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_ICE
+            value: '"tcp -h 127.0.0.1 -p 6502"'
+      - notExists:
+          path: spec.template.spec.initContainers
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: ice-secret
+            mountPath: /run/secrets
+            readOnly: true
+
+  - it: runs the Ice secret and channel provisioner containers after the chown init container
+    set:
+      initChownData.enabled: true
+      channels.tree:
+        - name: Lobby
+      channels.provisioner.image.tag: dev
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: chown-data
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: ice-secret
+      - matchRegex:
+          path: spec.template.spec.initContainers[1].image
+          pattern: :dev$
+      - equal:
+          path: spec.template.spec.initContainers[2].name
+          value: channel-provisioner
+      - matchRegex:
+          path: spec.template.spec.initContainers[2].image
+          pattern: :dev$
+
+  - it: allows the same channel name under different parents
+    set:
+      channels.tree:
+        - name: A
+          children:
+            - name: B
+        - name: B
+    asserts:
+      - isKind:
+          of: StatefulSet
+
+  - it: rejects duplicate channel names in the same parent
+    set:
+      channels.tree:
+        - name: A
+          children:
+            - name: B
+            - name: B
+    asserts:
+      - failedTemplate:
+          errorPattern: channel /A/B is defined more than once
+
+  - it: rejects more than one default channel
+    set:
+      channels.tree:
+        - name: A
+          default: true
+          children:
+            - name: B
+              default: true
+    asserts:
+      - failedTemplate:
+          errorPattern: only one channel can be the default channel
+
+  - it: rejects a default channel in extraEnv if a channel is marked as default
+    set:
+      channels.tree:
+        - name: A
+          default: true
+      extraEnv:
+        - name: MUMBLE_CONFIG_DEFAULT_CHANNEL
+          value: "1"
+    asserts:
+      - failedTemplate:
+          errorPattern: MUMBLE_CONFIG_DEFAULT_CHANNEL conflicts with the default channel
+
+  - it: rejects Ice settings in extraEnv if channels are configured
+    set:
+      channels.tree:
+        - name: A
+      extraEnv:
+        - name: MUMBLE_CONFIG_ICE
+          value: tcp -p 6502
+    asserts:
+      - failedTemplate:
+          errorPattern: MUMBLE_CONFIG_ICE is already set by the chart
+
+  - it: rejects Ice secrets in extraEnv if channels are configured
+    set:
+      channels.tree:
+        - name: A
+      extraEnv:
+        - name: MUMBLE_CONFIG_ICE_SECRET_WRITE
+          value: mine
+    asserts:
+      - failedTemplate:
+          errorPattern: MUMBLE_CONFIG_ICE_SECRET_WRITE is already set by the chart
+
+  - it: requires Kubernetes 1.29 for channels
+    capabilities:
+      majorVersion: 1
+      minorVersion: 28
+    set:
+      channels.tree:
+        - name: A
+    asserts:
+      - failedTemplate:
+          errorPattern: needs Kubernetes 1.29 or later
+
+  # "helm upgrade --reuse-values" from a chart version before 1.1.0 reuses the values of the release, which have no
+  # "channels" key, instead of the defaults of values.yaml. Setting a value to null removes it.
+  - it: renders without channels values (helm upgrade --reuse-values from 1.0.0)
+    set:
+      channels: null
+    asserts:
+      - isKind:
+          of: StatefulSet
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: uses the default provisioner settings if only channels.tree is set (helm upgrade --reuse-values from 1.0.0)
+    set:
+      channels:
+        tree:
+          - name: Lobby
+        provisioner: null
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].image
+          pattern: ^ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:\d+\.\d+\.\d+$
+      - matchRegex:
+          path: spec.template.spec.initContainers[1].image
+          pattern: ^ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:\d+\.\d+\.\d+$
+      - equal:
+          path: spec.template.spec.initContainers[1].imagePullPolicy
+          value: IfNotPresent
+      - equal:
+          path: spec.template.spec.initContainers[1].resources
+          value:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+
+  - it: uses the default image repository if only the provisioner image tag is set
+    set:
+      channels:
+        tree:
+          - name: Lobby
+        provisioner:
+          image:
+            tag: dev
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[1].image
+          value: ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:dev
+      - equal:
+          path: spec.template.spec.initContainers[1].imagePullPolicy
+          value: IfNotPresent
+
+  - it: disables Ice without channels
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_ICE
+            value: ""
+
+  - it: allows enabling Ice in extraEnv without channels
+    set:
+      extraEnv:
+        - name: MUMBLE_CONFIG_ice
+          value: '"tcp -h 127.0.0.1 -p 6502"'
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_ice
+            value: '"tcp -h 127.0.0.1 -p 6502"'
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_ICE
+            value: ""
