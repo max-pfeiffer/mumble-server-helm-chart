@@ -29,7 +29,7 @@ podSecurityContext:
   # Only re-apply group ownership when the volume root does not already match fsGroup
   fsGroupChangePolicy: OnRootMismatch
 
-# -- Security context for the Mumble server container
+# -- Security context for the Mumble server container, also used by the containers creating the channels
 securityContext:
   runAsNonRoot: true
   runAsUser: 10000
@@ -153,10 +153,8 @@ database:
     existingSecret: ""
     # -- Key of the password in `existingSecret`
     existingSecretPasswordKey: password
-    # -- SSL mode of the connection (`disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full`), sets
-    # the libpq environment variable `PGSSLMODE`. Uses the libpq default `prefer` if empty. `verify-ca` and
-    # `verify-full` need the CA certificate of the server: mount it with `volumes` and `volumeMounts` and set its
-    # path with the environment variable `PGSSLROOTCERT` in `extraEnv`, see the example in the chart repository.
+    # -- SSL mode (`PGSSLMODE`): `disable`, `allow`, `prefer` (default if empty), `require`, `verify-ca` or
+    # `verify-full`. The last two need the CA certificate, see the [example](https://github.com/max-pfeiffer/mumble-server-helm-chart#postgresql).
     sslMode: ""
 
 # Persistent storage for the SQLite database and the generated server configuration.
@@ -215,11 +213,9 @@ initChownData:
 # restarting the pod (Kubernetes updates the mounted ConfigMap up to about two minutes later).
 # Needs Kubernetes 1.29 or later (native sidecar containers).
 channels:
-  # -- Channels to create below the root channel. Each channel has a `name` (unique among its siblings) and
-  # optionally a `description` (HTML, shown in the client), a `position` (integer, the client sorts channels by
-  # position and then by name), `default: true` (users join this channel when they connect for the first time,
-  # at most one channel, see `defaultchannel` in mumble-server.ini) and `children` (sub-channels).
-  # The description and position are only updated if they are set, otherwise changes made in the client are kept.
+  # -- Channels to create, needs Kubernetes 1.29 or later. Each channel has a `name` (unique among its siblings)
+  # and optionally `description` (HTML), `position` (integer), `default: true` (at most one channel, users join it
+  # on their first connect) and `children`. Channels are never deleted, see [Channels](https://github.com/max-pfeiffer/mumble-server-helm-chart#channels).
   tree: []
     # - name: Lobby
     #   description: "Welcome! Please be nice."
@@ -261,7 +257,8 @@ affinity: {}
 # Creating a TLS certificate with cert-manager and using an existing TLS secret are mutually exclusive
 tlsCertificate:
   certManager:
-    # -- Create a TLS certificate and Secret using cert-manager
+    # -- Create a TLS certificate and Secret using cert-manager. Without `certManager.create` or
+    # `existingSecret.use`, Mumble generates a self-signed certificate, which clients show a warning for.
     create: false
     issuerRef:
       # -- Name of the cert-manager issuer
@@ -298,7 +295,7 @@ config:
   # -- Allow pinging the server to show the user count and other information in the server list
   allowPing: "true"
   # -- Password for the SuperUser account
-  # @default -- Random password, generated on install and kept on upgrades. See the installation notes for how to retrieve it.
+  # @default -- Random password, generated on install and kept on upgrades, see the installation notes. With `helm template` or GitOps tools (e.g. Argo CD), a new one is generated on every render, so set it or `config.existingSecret`.
   superUserPassword: ""
   # -- Verbose logging of the Mumble server
   verboseLogging: "false"

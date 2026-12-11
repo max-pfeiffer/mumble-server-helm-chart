@@ -12,13 +12,13 @@ helm repo add mumble-server https://max-pfeiffer.github.io/mumble-server-helm-ch
 helm install mumble-server mumble-server/mumble-server --values your_values.yaml --namespace yournamespace
 ```
 
-Before upgrading, read the [upgrade notes](https://github.com/max-pfeiffer/mumble-server-helm-chart#upgrading).
+Documentation: [channels](https://github.com/max-pfeiffer/mumble-server-helm-chart#channels), [PostgreSQL](https://github.com/max-pfeiffer/mumble-server-helm-chart#postgresql),
+[TLS certificate renewal](https://github.com/max-pfeiffer/mumble-server-helm-chart#tls-certificate-renewal), [backup](https://github.com/max-pfeiffer/mumble-server-helm-chart#backup) and
+[upgrading](https://github.com/max-pfeiffer/mumble-server-helm-chart#upgrading). Read the upgrade notes before upgrading.
 
 ## Maintainers
 
-| Name | Email | URL |
-| ---- | ------ | --- |
-| Max Pfeiffer |  | <https://github.com/max-pfeiffer> |
+* [Max Pfeiffer](https://github.com/max-pfeiffer)
 
 ## Source Code
 
@@ -30,6 +30,8 @@ Before upgrading, read the [upgrade notes](https://github.com/max-pfeiffer/mumbl
 
 Kubernetes: `>=1.27.0-0`
 
+`channels.tree` needs Kubernetes 1.29 or later.
+
 ## Values
 
 | Key | Type | Default | Description |
@@ -39,7 +41,7 @@ Kubernetes: `>=1.27.0-0`
 | channels.provisioner.image.repository | string | `"ghcr.io/max-pfeiffer/mumble-server-channel-provisioner"` | Image of the sidecar container which creates the channels |
 | channels.provisioner.image.tag | string | `.Chart.Version` | Image tag |
 | channels.provisioner.resources | object | `{"requests":{"cpu":"10m","memory":"32Mi"}}` | Resources for the sidecar container |
-| channels.tree | list | `[]` | Channels to create below the root channel. Each channel has a `name` (unique among its siblings) and optionally a `description` (HTML, shown in the client), a `position` (integer, the client sorts channels by position and then by name), `default: true` (users join this channel when they connect for the first time, at most one channel, see `defaultchannel` in mumble-server.ini) and `children` (sub-channels). The description and position are only updated if they are set, otherwise changes made in the client are kept. |
+| channels.tree | list | `[]` | Channels to create, needs Kubernetes 1.29 or later. Each channel has a `name` (unique among its siblings) and optionally `description` (HTML), `position` (integer), `default: true` (at most one channel, users join it on their first connect) and `children`. Channels are never deleted, see [Channels](https://github.com/max-pfeiffer/mumble-server-helm-chart#channels). |
 | config.allowPing | string | `"true"` | Allow pinging the server to show the user count and other information in the server list |
 | config.bandwidth | string | `"558000"` | Maximum bandwidth in bits per second per user |
 | config.existingSecret | string | `""` | Name of an existing Secret containing `serverPassword`, `superUserPassword` and `registerPassword`. If this is set, the passwords in values.yaml are ignored. The keys `serverPassword` (may be empty) and `superUserPassword` are required, `registerPassword` is optional. |
@@ -52,7 +54,7 @@ Kubernetes: `>=1.27.0-0`
 | config.registerPassword | string | `""` | Public server registration: password, used to update the registration later |
 | config.registerUrl | string | `""` | Public server registration: website URL of the server |
 | config.serverPassword | string | `""` | Password required to join the server. Leave empty for a server without password. |
-| config.superUserPassword | string | Random password, generated on install and kept on upgrades. See the installation notes for how to retrieve it. | Password for the SuperUser account |
+| config.superUserPassword | string | Random password, generated on install and kept on upgrades, see the installation notes. With `helm template` or GitOps tools (e.g. Argo CD), a new one is generated on every render, so set it or `config.existingSecret`. | Password for the SuperUser account |
 | config.users | string | `"100"` | Maximum number of concurrent users |
 | config.verboseLogging | string | `"false"` | Verbose logging of the Mumble server |
 | config.welcomeText | string | `"Hello!"` | Welcome message shown to users when they connect, can contain HTML |
@@ -62,7 +64,7 @@ Kubernetes: `>=1.27.0-0`
 | database.postgresql.host | string | `""` | Hostname of the PostgreSQL server, e.g. `<cluster>-rw` for a CloudNativePG cluster. Required for `postgresql`. |
 | database.postgresql.password | string | `""` | Password of the database user, stored in a Secret created by the chart. Ignored if `existingSecret` is set. |
 | database.postgresql.port | int | `5432` | Port of the PostgreSQL server |
-| database.postgresql.sslMode | string | `""` | SSL mode of the connection (`disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full`), sets the libpq environment variable `PGSSLMODE`. Uses the libpq default `prefer` if empty. `verify-ca` and `verify-full` need the CA certificate of the server: mount it with `volumes` and `volumeMounts` and set its path with the environment variable `PGSSLROOTCERT` in `extraEnv`, see the example in the chart repository. |
+| database.postgresql.sslMode | string | `""` | SSL mode (`PGSSLMODE`): `disable`, `allow`, `prefer` (default if empty), `require`, `verify-ca` or `verify-full`. The last two need the CA certificate, see the [example](https://github.com/max-pfeiffer/mumble-server-helm-chart#postgresql). |
 | database.postgresql.username | string | `"mumble"` | Database user. The user needs to be allowed to create tables, e.g. by owning the database. |
 | database.type | string | `"sqlite"` | Database type: `sqlite` or `postgresql` |
 | extraEnv | list | `[]` | Additional environment variables for the Mumble server container. Any setting from mumble-server.ini can be configured with an environment variable `MUMBLE_CONFIG_<SETTING>`, see: https://github.com/mumble-voip/mumble-docker#configuration. Variables which the chart already sets from other values (e.g. `MUMBLE_CONFIG_PORT`) are rejected. Note that the Mumble Docker image ignores case and underscores in the setting name, e.g. `MUMBLE_CONFIG_SERVERPASSWORD` is the same setting as `MUMBLE_CONFIG_SERVER_PASSWORD`. |
@@ -93,7 +95,7 @@ Kubernetes: `>=1.27.0-0`
 | readinessProbe | object | `{"failureThreshold":2,"periodSeconds":30,"tcpSocket":{"port":"mumble-tcp"}}` | Readiness probe |
 | reloader.enabled | bool | `false` | Add annotations for [Reloader](https://github.com/stakater/Reloader), which then restarts the pod when the TLS Secret, `config.existingSecret` or a ConfigMap/Secret referenced in `extraEnvFrom` changes. Mumble reads the TLS certificate only on startup, so it does not pick up certificates renewed by cert-manager otherwise. Reloader needs to be installed in the cluster. |
 | resources | object | `{"requests":{"cpu":"50m","memory":"64Mi"}}` | Resources for the Mumble server container. The requests make sure the pod is not evicted first under node pressure (QoS class Burstable instead of BestEffort). A CPU limit is not set on purpose, CPU throttling causes audio dropouts. Increase the requests for servers with many concurrent users. |
-| securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"runAsGroup":10000,"runAsNonRoot":true,"runAsUser":10000,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context for the Mumble server container |
+| securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"runAsGroup":10000,"runAsNonRoot":true,"runAsUser":10000,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context for the Mumble server container, also used by the containers creating the channels |
 | service.externalTrafficPolicy | string | `"Local"` | `Local` preserves the client source IP, which Mumble needs for IP bans and per-IP limits. Only applies to service types `LoadBalancer` and `NodePort`. |
 | service.loadBalancerClass | string | `""` | Load balancer class, only applies to service type `LoadBalancer` |
 | service.loadBalancerIP | string | `""` | Load balancer IP, only applies to service type `LoadBalancer`. Deprecated in Kubernetes, prefer the annotations of your load balancer implementation if supported. |
@@ -103,7 +105,7 @@ Kubernetes: `>=1.27.0-0`
 | service.port | int | `64738` | Service port for TCP and UDP |
 | service.type | string | `"LoadBalancer"` | Service type: `LoadBalancer`, `NodePort` or `ClusterIP` |
 | startupProbe | object | `{"failureThreshold":30,"periodSeconds":2,"tcpSocket":{"port":"mumble-tcp"}}` | Startup probe, see: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/ |
-| tlsCertificate.certManager.create | bool | `false` | Create a TLS certificate and Secret using cert-manager |
+| tlsCertificate.certManager.create | bool | `false` | Create a TLS certificate and Secret using cert-manager. Without `certManager.create` or `existingSecret.use`, Mumble generates a self-signed certificate, which clients show a warning for. |
 | tlsCertificate.certManager.dnsNames | list | `[]` | DNS names of the certificate, at least one is required |
 | tlsCertificate.certManager.issuerRef.group | string | `cert-manager.io` | Group of the cert-manager issuer, only needed for external issuers |
 | tlsCertificate.certManager.issuerRef.kind | string | `"ClusterIssuer"` | Kind of the cert-manager issuer: `ClusterIssuer` or `Issuer`, or the kind of an external issuer |

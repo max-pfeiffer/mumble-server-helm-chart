@@ -13,13 +13,20 @@ helm repo add mumble-server https://max-pfeiffer.github.io/mumble-server-helm-ch
 helm install mumble-server mumble-server/mumble-server --values your_values.yaml --namespace yournamespace
 ```
 
-Before upgrading, read the [upgrade notes](https://github.com/max-pfeiffer/mumble-server-helm-chart#upgrading).
+Documentation: [channels](https://github.com/max-pfeiffer/mumble-server-helm-chart#channels), [PostgreSQL](https://github.com/max-pfeiffer/mumble-server-helm-chart#postgresql),
+[TLS certificate renewal](https://github.com/max-pfeiffer/mumble-server-helm-chart#tls-certificate-renewal), [backup](https://github.com/max-pfeiffer/mumble-server-helm-chart#backup) and
+[upgrading](https://github.com/max-pfeiffer/mumble-server-helm-chart#upgrading). Read the upgrade notes before upgrading.
 
-{{ template "chart.maintainersSection" . }}
+## Maintainers
+{{ range .Maintainers }}
+* [{{ .Name }}]({{ .Url }})
+{{- end }}
 
 {{ template "chart.sourcesSection" . }}
 
 {{ template "chart.requirementsSection" . }}
+
+`channels.tree` needs Kubernetes 1.29 or later.
 
 {{ template "chart.valuesSection" . }}
 
