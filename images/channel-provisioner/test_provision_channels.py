@@ -1,4 +1,4 @@
-"""Unit tests for provision_channels.py, run with: python3 -m unittest discover charts/mumble-server/channel-provisioner"""
+"""Unit tests for provision_channels.py, run with: make image-test"""
 
 import json
 import unittest

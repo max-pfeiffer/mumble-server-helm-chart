@@ -226,7 +226,7 @@ cluster with each values file in `charts/mumble-server/ci/`. The tool versions u
 
 ### Channel Provisioner Image
 The image of the channel provisioner sidecar is built with [podman](https://podman.io/) from
-`charts/mumble-server/channel-provisioner/Containerfile`:
+`images/channel-provisioner/Containerfile`:
 ```shell
 $ make image-build             # builds ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:dev
 $ make image-test              # runs the unit tests inside the image
@@ -235,10 +235,11 @@ $ make image-scan              # fails on fixable HIGH or CRITICAL vulnerabiliti
 $ make image-build-multiarch   # builds the published platforms (linux/amd64, linux/arm64) as manifest list
 $ make image-update-base       # pins the base image in the Containerfile to the current digest of its tag
 ```
-The end-to-end test uses the Mumble server image of the chart's `appVersion`. CI runs `image-test`, `image-e2e`
-and `image-scan` on pull requests which change the chart, and tests the chart with the image on kind. The release workflow publishes the
-image with the chart version as tag before releasing the chart, so a change of the image requires a new chart
-version. When updating `appVersion` to a new Mumble version, update `MumbleServer.ice` from the
+The end-to-end test uses the Mumble server image of the chart's `appVersion`. CI runs `image-test`, `image-e2e` and
+`image-scan` on pull requests which change the chart, the image or the `Makefile`, and tests the chart with the
+image on kind. The release workflow publishes the image with the chart version as tag before releasing the chart, so
+a change in `images/channel-provisioner/` requires a new chart version, which CI checks. When updating `appVersion`
+to a new Mumble version, update `MumbleServer.ice` from the
 [Mumble repository](https://github.com/mumble-voip/mumble/blob/master/src/murmur/MumbleServer.ice) as well.
 
 Security updates: the base image is pinned by digest, and the build installs the Debian security updates available

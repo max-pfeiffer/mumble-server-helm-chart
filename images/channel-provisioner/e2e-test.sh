@@ -12,7 +12,7 @@ set -euo pipefail
 
 IMAGE="${1:?Usage: $0 <provisioner image>}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_VERSION="$(sed -n 's/^appVersion: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "${SCRIPT_DIR}/../Chart.yaml")"
+APP_VERSION="$(sed -n 's/^appVersion: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "${SCRIPT_DIR}/../../charts/mumble-server/Chart.yaml")"
 MUMBLE_IMAGE="${MUMBLE_IMAGE:-docker.io/mumblevoip/mumble-server:${APP_VERSION}}"
 TIMEOUT="${TIMEOUT:-90}"
 

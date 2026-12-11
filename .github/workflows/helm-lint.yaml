@@ -46,6 +46,16 @@ jobs:
             fi
           done
 
+      # The release workflow publishes the image with the chart version as tag and never overwrites existing tags,
+      # so a changed image needs a new chart version
+      - name: Check that the chart version is increased when the channel provisioner image changes
+        run: |
+          if ! git diff --quiet "origin/${GITHUB_BASE_REF}...HEAD" -- images/channel-provisioner/ \
+            && ! grep -q '^+version:' < <(git diff "origin/${GITHUB_BASE_REF}...HEAD" -- charts/mumble-server/Chart.yaml); then
+            echo "::error file=charts/mumble-server/Chart.yaml::images/channel-provisioner/ was changed, increase the chart version (the image tag)"
+            exit 1
+          fi
+
       # helm lint, yamllint, Chart.yaml validation and version increment check for changed charts
       - name: Lint chart
         run: ct lint --config ct.yaml
@@ -75,18 +85,22 @@ jobs:
             exit 1
           fi
 
-      # Includes changes of the channel provisioner image in charts/mumble-server/channel-provisioner/
+      # "changed": the chart changed (includes a changed image, which requires a new chart version, see above).
+      # "image": the image or its build changed, e.g. only the Makefile.
       - name: List changed charts
         id: list-changed
         run: |
           if [[ -n "$(ct list-changed --config ct.yaml)" ]]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+          if ! git diff --quiet "origin/${GITHUB_BASE_REF}...HEAD" -- images/ Makefile; then
+            echo "image=true" >> "$GITHUB_OUTPUT"
+          fi
 
       # Builds the image with podman (preinstalled on the runner) as "ci" tag, which ci/features-values.yaml uses.
-      # Only for changed charts, the end-to-end test pulls the Mumble server image from Docker Hub.
+      # Only if needed, the end-to-end test pulls the Mumble server image from Docker Hub.
       - name: Test channel provisioner image
-        if: steps.list-changed.outputs.changed == 'true'
+        if: steps.list-changed.outputs.changed == 'true' || steps.list-changed.outputs.image == 'true'
         run: make image-test image-e2e image-scan TAG=ci
 
       - name: Create kind cluster

@@ -6,3 +6,4 @@ charts/test.yaml
 *.local.yaml
 # Build output of the Makefile
 .build/
+.claude

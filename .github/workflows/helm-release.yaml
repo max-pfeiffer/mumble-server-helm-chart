@@ -5,8 +5,9 @@ on:
     branches:
       - main
     paths:
-      # Includes the channel provisioner image in charts/mumble-server/channel-provisioner/
       - charts/**
+      # A change of the image requires a new chart version, checked by the lint workflow
+      - images/**
 
 concurrency:
   group: ${{ github.workflow }}

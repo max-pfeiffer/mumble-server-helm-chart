@@ -1,4 +1,4 @@
-# Build and test the channel provisioner image (charts/mumble-server/channel-provisioner) with podman.
+# Build and test the channel provisioner image (images/channel-provisioner) with podman.
 # The release workflow publishes it as ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:<chart version>.
 #
 #   make image-build             Build the image for the local platform
@@ -15,7 +15,7 @@
 IMAGE ?= ghcr.io/max-pfeiffer/mumble-server-channel-provisioner
 TAG ?= dev
 PLATFORMS ?= linux/amd64,linux/arm64
-CONTEXT := charts/mumble-server/channel-provisioner
+CONTEXT := images/channel-provisioner
 BUILD_DIR := $(CURDIR)/.build
 TRIVY_IMAGE := ghcr.io/aquasecurity/trivy:0.77.0
 SKOPEO_IMAGE := quay.io/skopeo/stable:v1.25.1
