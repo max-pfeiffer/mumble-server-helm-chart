@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1](https://github.com/max-pfeiffer/mumble-server-helm-chart/compare/mumble-server-1.2.0...mumble-server-1.2.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* release ci ([211ccdf](https://github.com/max-pfeiffer/mumble-server-helm-chart/commit/211ccdf40a8e6f94e7c7710efa4f3c2e1e88de6d))
+* release ci ([b2fcf77](https://github.com/max-pfeiffer/mumble-server-helm-chart/commit/b2fcf774b4cc7498b7d0a3f771286889d62d7c0a))
+
 ## [1.2.0](https://github.com/max-pfeiffer/mumble-server-helm-chart/compare/mumble-server-1.1.0...mumble-server-1.2.0) (2026-12-11)
 
 
