@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.2](https://github.com/max-pfeiffer/mumble-server-helm-chart/compare/mumble-server-1.2.1...mumble-server-1.2.2) (2026-12-11)
+
+
+### Documentation
+
+* added info for removed chart on github pages ([7bd575a](https://github.com/max-pfeiffer/mumble-server-helm-chart/commit/7bd575ad7bba2d321962e2fc6d5b8a11e38cc62b))
+* added info for removed chart on github pages ([a8789df](https://github.com/max-pfeiffer/mumble-server-helm-chart/commit/a8789dfca21de2d4dfc5ed70cb80b1aac32de6cb))
+
 ## [1.2.1](https://github.com/max-pfeiffer/mumble-server-helm-chart/compare/mumble-server-1.2.0...mumble-server-1.2.1) (2026-12-11)
 
 
