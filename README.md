@@ -272,7 +272,11 @@ merged, and their title must follow [Conventional Commits](https://www.conventio
 version in `Chart.yaml`: release-please keeps a release pull request with the next version and `CHANGELOG.md`
 up to date. Merging it creates the tag `mumble-server-<version>` and the GitHub release, then the workflow
 `helm-release.yaml` publishes the channel provisioner image and the chart with this version as tag on GHCR and signs
-both with cosign. Published tags are never overwritten.
+both with cosign. Published tags are never overwritten. If publishing failed, run the workflow again for the
+release (1.2.0 or later), it publishes and signs what is missing:
+```shell
+$ gh workflow run helm-release.yaml --ref main -f version=<version>
+```
 
 The workflow authenticates release-please as a GitHub App (secrets `RELEASE_BOT_CLIENT_ID` and
 `RELEASE_BOT_PRIVATE_KEY`, permissions: contents and pull requests, read and write), so CI runs on its pull requests.
