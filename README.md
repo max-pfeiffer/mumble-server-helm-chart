@@ -184,8 +184,10 @@ a StatefulSet which never became ready, even after a rollback (see
 
 ### To 1.2.0
 The chart is now only published as OCI artifact (see [Installation](#installation)), the Helm repository
-`https://max-pfeiffer.github.io/mumble-server-helm-chart` is no longer updated. Upgrade the existing release from
-the OCI chart and remove the old repository with `helm repo remove mumble-server`. No other changes.
+`https://max-pfeiffer.github.io/mumble-server-helm-chart` was removed. Remove it with `helm repo remove mumble-server`
+(otherwise `helm repo update` fails) and upgrade the existing release from the OCI chart. Older chart versions are
+still available as assets of their [GitHub releases](https://github.com/max-pfeiffer/mumble-server-helm-chart/releases).
+No other changes.
 
 ### To 1.1.0
 No manual steps when upgrading from 1.0.0. The Ice interface of the Mumble server is now disabled unless
