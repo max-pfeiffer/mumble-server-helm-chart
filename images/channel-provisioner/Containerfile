@@ -6,7 +6,7 @@
 # Debian packages the Python bindings of ZeroC Ice 3.7, the same Ice version the Mumble server image uses.
 # PyPI has no Linux wheels of zeroc-ice, installing it with pip would compile Ice from source.
 # Fully qualified, podman does not resolve short names without a configured registry. Pinned by digest for
-# reproducible builds, update it with "make image-update-base" (requires a new chart version, like any image change).
+# reproducible builds, update it with "make image-update-base" and merge it as "fix:" to release it.
 FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 LABEL org.opencontainers.image.source="https://github.com/max-pfeiffer/mumble-server-helm-chart" \

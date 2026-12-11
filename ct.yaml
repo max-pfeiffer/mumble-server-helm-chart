@@ -3,8 +3,8 @@ remote: origin
 target-branch: main
 chart-dirs:
   - charts
-# Fail if a chart was changed without increasing its version
-check-version-increment: true
+# The chart version is set by release-please in the release PR, not in every pull request
+check-version-increment: false
 # The maintainer names are not GitHub user names
 validate-maintainers: false
 helm-extra-args: --timeout 300s

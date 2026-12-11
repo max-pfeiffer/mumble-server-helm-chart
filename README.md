@@ -5,12 +5,22 @@
 Helm chart for [Mumble server](https://www.mumble.info/). Mumble runs as a StatefulSet with one replica, as it
 does not scale horizontally, with SQLite (default) or PostgreSQL as database.
 
-Requirements: Kubernetes 1.27 or later (1.29 or later with `channels.tree`), Helm 3.
+Requirements: Kubernetes 1.27 or later (1.29 or later with `channels.tree`), Helm 3.8 or later (OCI charts).
 
 ## Installation
+The chart is published as OCI artifact on GHCR:
 ```shell
-$ helm repo add mumble-server https://max-pfeiffer.github.io/mumble-server-helm-chart
-$ helm install mumble-server mumble-server/mumble-server --values your_values.yaml --namespace yournamespace
+$ helm install mumble-server oci://ghcr.io/max-pfeiffer/charts/mumble-server --version <version> \
+    --values your_values.yaml --namespace yournamespace
+```
+With Argo CD, use `repoURL: ghcr.io/max-pfeiffer/charts` (without `oci://`) and `chart: mumble-server`.
+
+From version 1.2.0, the chart and the channel provisioner image are signed with [cosign](https://docs.sigstore.dev/),
+e.g.:
+```shell
+$ cosign verify ghcr.io/max-pfeiffer/charts/mumble-server:<version> \
+    --certificate-identity https://github.com/max-pfeiffer/mumble-server-helm-chart/.github/workflows/helm-release.yaml@refs/heads/main \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 Clients connect through the Service `<fullname>-0` on port 64738, TCP and UDP (voice). It is a `LoadBalancer`
 by default, with `externalTrafficPolicy: Local` to keep client IPs for IP bans; set `service.type` and
@@ -160,7 +170,8 @@ Otherwise, restart the pod after each renewal yourself.
 ## Upgrading
 Upgrade with your values file, like the installation:
 ```shell
-$ helm upgrade mumble-server mumble-server/mumble-server --values your_values.yaml --namespace yournamespace
+$ helm upgrade mumble-server oci://ghcr.io/max-pfeiffer/charts/mumble-server --version <version> \
+    --values your_values.yaml --namespace yournamespace
 ```
 Avoid `--reuse-values`: it reuses the values of the installed release without the defaults of new settings in the
 new chart version. Use `--reset-then-reuse-values` instead if you don't have a values file.
@@ -170,6 +181,11 @@ afterwards (e.g. because an image cannot be pulled or an init container fails), 
 `kubectl delete pod --namespace yournamespace <release name>-mumble-server-0`. Kubernetes does not replace a pod of
 a StatefulSet which never became ready, even after a rollback (see
 [forced rollback](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#forced-rollback)).
+
+### To 1.2.0
+The chart is now only published as OCI artifact (see [Installation](#installation)), the Helm repository
+`https://max-pfeiffer.github.io/mumble-server-helm-chart` is no longer updated. Upgrade the existing release from
+the OCI chart and remove the old repository with `helm repo remove mumble-server`. No other changes.
 
 ### To 1.1.0
 No manual steps when upgrading from 1.0.0. The Ice interface of the Mumble server is now disabled unless
@@ -244,10 +260,22 @@ $ helm-docs --chart-search-root charts    # regenerates charts/mumble-server/REA
 $ helm unittest charts/mumble-server
 $ helm lint --strict charts/mumble-server
 ```
-When increasing the chart version in `Chart.yaml`, update `charts/mumble-server/RELEASE-NOTES.md` as well.
 CI additionally runs [chart-testing](https://github.com/helm/chart-testing) and installs the chart on a kind
 cluster with each values file in `charts/mumble-server/ci/`. The tool versions used in CI are set in
 `.github/workflows/helm-lint.yaml`.
+
+### Releases
+Releases are created by [release-please](https://github.com/googleapis/release-please). Pull requests are squash
+merged, and their title must follow [Conventional Commits](https://www.conventionalcommits.org/) (checked by CI):
+`feat: ...` releases a minor version, `feat!: ...` a major version, `fix:`, `perf:`, `deps:`, `revert:`, `docs:` and
+`build:` (e.g. the image build) a patch version. `ci:`, `chore:`, `test:`, `refactor:` and `style:` don't release. Don't change the
+version in `Chart.yaml`: release-please keeps a release pull request with the next version and `CHANGELOG.md`
+up to date. Merging it creates the tag `mumble-server-<version>` and the GitHub release, then the workflow
+`helm-release.yaml` publishes the channel provisioner image and the chart with this version as tag on GHCR and signs
+both with cosign. Published tags are never overwritten.
+
+The workflow authenticates release-please as a GitHub App (secrets `RELEASE_BOT_CLIENT_ID` and
+`RELEASE_BOT_PRIVATE_KEY`, permissions: contents and pull requests, read and write), so CI runs on its pull requests.
 
 ### Channel Provisioner Image
 The image of the channel provisioner sidecar is built with [podman](https://podman.io/) from
@@ -260,15 +288,14 @@ $ make image-scan              # fails on fixable HIGH or CRITICAL vulnerabiliti
 $ make image-build-multiarch   # builds the published platforms (linux/amd64, linux/arm64) as manifest list
 $ make image-update-base       # pins the base image in the Containerfile to the current digest of its tag
 ```
-The release workflow publishes the image with the chart version as tag, and never overwrites a tag. So a change in
-`images/channel-provisioner/` or the `Makefile` requires a new chart version, which CI checks. CI also runs the
-image targets above and installs the chart with the image on kind.
+The image is released together with the chart, with the chart version as tag. CI runs the image targets above
+and installs the chart with the image on kind.
 
 When updating `appVersion`, copy `MumbleServer.ice` from the same Mumble version, e.g.
 [v1.5.939](https://github.com/mumble-voip/mumble/blob/v1.5.939/src/murmur/MumbleServer.ice).
 
 Published images are not rebuilt. The workflow `image-scan.yaml` scans the image of the current chart version
-weekly; when it or `image-scan` fails, run `make image-update-base` and release a new chart version.
+weekly; when it or `image-scan` fails, run `make image-update-base` and merge it as `fix: ...` to release it.
 
 To try a locally built image in a cluster, push it to a registry the cluster can pull from and set
 `channels.provisioner.image.repository` and `channels.provisioner.image.tag`.

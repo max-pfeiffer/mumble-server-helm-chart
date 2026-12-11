@@ -1,6 +1,0 @@
-# Configuration for chart-releaser (https://github.com/helm/chart-releaser), used by the release workflow.
-# Body of the GitHub release: read from this file inside the packaged chart (path relative to the chart
-# directory). Falls back to the chart description if the file is missing.
-release-notes-file: RELEASE-NOTES.md
-# Appends GitHub's automatically generated list of merged pull requests and contributors to the release notes.
-generate-release-notes: true

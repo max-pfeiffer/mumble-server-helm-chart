@@ -1,6 +1,6 @@
 # mumble-server
 
-![Version: 1.1.0](https://img.shields.io/badge/Version-1.1.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v1.5.939](https://img.shields.io/badge/AppVersion-v1.5.939-informational?style=flat-square)
+![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v1.5.939](https://img.shields.io/badge/AppVersion-v1.5.939-informational?style=flat-square)
 
 Mumble server, a low-latency, high quality voice chat server, running as StatefulSet with SQLite or PostgreSQL database.
 
@@ -8,8 +8,8 @@ Mumble server, a low-latency, high quality voice chat server, running as Statefu
 
 ## Installation
 ```shell
-helm repo add mumble-server https://max-pfeiffer.github.io/mumble-server-helm-chart
-helm install mumble-server mumble-server/mumble-server --values your_values.yaml --namespace yournamespace
+helm install mumble-server oci://ghcr.io/max-pfeiffer/charts/mumble-server --version <version> \
+  --values your_values.yaml --namespace yournamespace
 ```
 
 Documentation: [channels](https://github.com/max-pfeiffer/mumble-server-helm-chart#channels), [PostgreSQL](https://github.com/max-pfeiffer/mumble-server-helm-chart#postgresql),

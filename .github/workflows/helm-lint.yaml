@@ -35,28 +35,7 @@ jobs:
       - name: Set up chart-testing
         uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
 
-      - name: Check that release notes are updated with the chart version
-        run: |
-          for chart in charts/*/; do
-            if grep -q '^+version:' < <(git diff "origin/${GITHUB_BASE_REF}...HEAD" -- "${chart}Chart.yaml"); then
-              if git diff --quiet "origin/${GITHUB_BASE_REF}...HEAD" -- "${chart}RELEASE-NOTES.md"; then
-                echo "::error file=${chart}RELEASE-NOTES.md::The chart version was increased, but ${chart}RELEASE-NOTES.md was not updated"
-                exit 1
-              fi
-            fi
-          done
-
-      # The release workflow publishes the image with the chart version as tag and never overwrites existing tags,
-      # so a changed image needs a new chart version. The Makefile contains the build of the published image.
-      - name: Check that the chart version is increased when the channel provisioner image changes
-        run: |
-          if ! git diff --quiet "origin/${GITHUB_BASE_REF}...HEAD" -- images/channel-provisioner/ Makefile \
-            && ! grep -q '^+version:' < <(git diff "origin/${GITHUB_BASE_REF}...HEAD" -- charts/mumble-server/Chart.yaml); then
-            echo "::error file=charts/mumble-server/Chart.yaml::images/channel-provisioner/ or the Makefile was changed, increase the chart version (the image tag)"
-            exit 1
-          fi
-
-      # helm lint, yamllint, Chart.yaml validation and version increment check for changed charts
+      # helm lint, yamllint and Chart.yaml validation for changed charts. The version is set by release-please.
       - name: Lint chart
         run: ct lint --config ct.yaml
 
@@ -85,8 +64,7 @@ jobs:
             exit 1
           fi
 
-      # "changed": the chart changed (includes a changed image or Makefile, which require a new chart version, see
-      # above). "image": the image or its build changed, also covers images/ outside the channel provisioner.
+      # "changed": the chart changed. "image": the image or its build changed.
       - name: List changed charts
         id: list-changed
         run: |
@@ -135,7 +113,7 @@ jobs:
             exit 1
           fi
           for pod in $pods; do
-            for attempt in $(seq 60); do
+            for _ in $(seq 60); do
               logs="$(kubectl logs --namespace "${pod%%/*}" "${pod#*/}" --container channel-provisioner)"
               grep -q "Channel configuration applied" <<< "$logs" && break
               sleep 2
