@@ -1,14 +1,13 @@
-name: Release Helm Charts
+name: Release
 
+# release-please keeps a release PR up to date with the next version (from the Conventional Commits since the last
+# release) and CHANGELOG.md. Merging it creates the tag mumble-server-<version> and the GitHub release. The jobs
+# below then publish the channel provisioner image and the Helm chart as OCI artifacts on GHCR, both signed with
+# cosign (keyless). They run in this workflow, because tags created by release-please don't trigger workflows here.
 on:
   push:
     branches:
       - main
-    paths:
-      - charts/**
-      # A change of the image or its build requires a new chart version, checked by the lint workflow
-      - images/**
-      - Makefile
 
 concurrency:
   group: ${{ github.workflow }}
@@ -16,94 +15,178 @@ concurrency:
 
 permissions: {}
 
+env:
+  # Must match the version used in helm-lint.yaml
+  HELM_VERSION: v3.22.1
+  IMAGE: ghcr.io/max-pfeiffer/mumble-server-channel-provisioner
+  CHART_REPOSITORY: oci://ghcr.io/max-pfeiffer/charts
+  CHART: mumble-server
+
 jobs:
+  release-please:
+    # release-please authenticates with a GitHub App token, not GITHUB_TOKEN
+    permissions: {}
+    runs-on: ubuntu-24.04
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      # A token other than GITHUB_TOKEN is needed so the CI checks run on the release PR (PRs opened with
+      # GITHUB_TOKEN don't trigger workflows)
+      - name: Mint GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Run release-please
+        id: release
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
   # The chart references the channel provisioner image with its chart version as tag, so the image is published
-  # before the chart. Separate job, so the third-party chart-releaser action does not get a token which can
-  # push packages.
+  # before the chart
   image:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
     permissions:
       contents: read
       packages: write
+      id-token: write # cosign keyless signing
     runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.release-please.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
           persist-credentials: false
 
-      # Podman and skopeo are preinstalled on the runner. Needed before the check below, which does not find an
-      # existing private image without login.
+      - name: Check that the chart version matches the release
+        run: |
+          chart_version="$(yq '.version' "charts/${CHART}/Chart.yaml")"
+          if [[ "$chart_version" != "$VERSION" ]]; then
+            echo "::error file=charts/${CHART}/Chart.yaml::Chart version is ${chart_version}, expected ${VERSION}"
+            exit 1
+          fi
+
+      # Podman and skopeo are preinstalled on the runner. The login is needed before the check, which does not
+      # find an existing private image without it.
       - name: Log in to GitHub Container Registry
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
 
-      # Existing tags are never overwritten, like existing chart releases. Only "manifest unknown" or "name unknown"
-      # means the tag does not exist. Any other error (registry unavailable, authentication) fails the job instead
-      # of rebuilding and overwriting an already published image.
-      - name: Check if the channel provisioner image exists
+      # Published tags are never overwritten, e.g. when the workflow is re-run after a later step failed
+      - name: Check if the image exists
         id: image
         run: |
-          version="$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' charts/mumble-server/Chart.yaml)"
-          if [[ -z "$version" ]]; then
-            echo "::error::Cannot read the chart version from charts/mumble-server/Chart.yaml"
-            exit 1
-          fi
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          image="ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:${version}"
-          for attempt in 1 2 3; do
-            if output="$(skopeo inspect --raw "docker://${image}" 2>&1 > /dev/null)"; then
-              echo "${image} exists, not building it again"
-              echo "exists=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            if grep -qiE "manifest unknown|name unknown" <<< "$output"; then
-              echo "${image} does not exist yet"
-              exit 0
-            fi
-            echo "Attempt ${attempt}: cannot check ${image}: ${output}"
-            sleep $((attempt * 10))
-          done
-          echo "::error::Cannot check if ${image} exists, not publishing to avoid overwriting it"
-          exit 1
+          status=0
+          .github/scripts/oci-tag-exists.sh "${IMAGE}:${VERSION}" || status=$?
+          [[ "$status" -le 1 ]] || exit 1
+          echo "exists=$([[ "$status" -eq 0 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       # Registers the QEMU binfmt handlers in the kernel, which podman uses to build the arm64 image
       - name: Set up QEMU
-        if: steps.image.outputs.exists != 'true'
+        if: steps.image.outputs.exists == 'false'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
-      - name: Build and push channel provisioner image
-        if: steps.image.outputs.exists != 'true'
-        env:
-          TAG: ${{ steps.image.outputs.version }}
+      - name: Build and push the image
+        if: steps.image.outputs.exists == 'false'
         run: |
-          make image-build-multiarch TAG="$TAG"
-          podman manifest push --all "ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:${TAG}" \
-            "docker://ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:${TAG}"
+          make image-build-multiarch TAG="$VERSION"
+          podman manifest push --all --digestfile "${RUNNER_TEMP}/image-digest" \
+            "${IMAGE}:${VERSION}" "docker://${IMAGE}:${VERSION}"
+          echo "Pushed ${IMAGE}:${VERSION}@$(cat "${RUNNER_TEMP}/image-digest")"
 
-  release:
-    needs: image
+      - name: Install cosign
+        if: steps.image.outputs.exists == 'false'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign the image
+        if: steps.image.outputs.exists == 'false'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
+          cosign sign --yes "${IMAGE}@$(cat "${RUNNER_TEMP}/image-digest")"
+
+  chart:
+    # After the image, so a published chart never references a missing image
+    needs: [release-please, image]
     permissions:
-      contents: write
+      contents: read
+      packages: write
+      id-token: write # cosign keyless signing
     runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.release-please.outputs.version }}
     steps:
-      # Keeps the credentials, chart-releaser pushes the chart index to the gh-pages branch
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
 
-      - name: Configure Git
-        run: |
-          git config user.name "$GITHUB_ACTOR"
-          git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
-
-      - name: Run chart-releaser
-        uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957 # v1.9.0
-        with:
-          config: cr.yaml
-          # Don't fail if the release for the current chart version already exists, e.g. when only
-          # RELEASE-NOTES.md was edited after a release. Existing releases are not updated.
-          skip_existing: true
+      - name: Log in to GitHub Container Registry
         env:
-          CR_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
+
+      - name: Check if the chart version exists
+        id: chart
+        run: |
+          status=0
+          .github/scripts/oci-tag-exists.sh "${CHART_REPOSITORY#oci://}/${CHART}:${VERSION}" || status=$?
+          [[ "$status" -le 1 ]] || exit 1
+          echo "exists=$([[ "$status" -eq 0 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Helm
+        if: steps.chart.outputs.exists == 'false'
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Package and push the chart
+        if: steps.chart.outputs.exists == 'false'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
+          helm package "charts/${CHART}" --destination "${RUNNER_TEMP}/dist"
+          helm push "${RUNNER_TEMP}/dist/${CHART}-${VERSION}.tgz" "$CHART_REPOSITORY" 2>&1 | tee "${RUNNER_TEMP}/push.log"
+          sed -n 's/^Digest: //p' "${RUNNER_TEMP}/push.log" > "${RUNNER_TEMP}/chart-digest"
+          test -s "${RUNNER_TEMP}/chart-digest"
+
+      - name: Install cosign
+        if: steps.chart.outputs.exists == 'false'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign the chart
+        if: steps.chart.outputs.exists == 'false'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
+          cosign sign --yes "${CHART_REPOSITORY#oci://}/${CHART}@$(cat "${RUNNER_TEMP}/chart-digest")"
+
+      # GHCR creates new packages as private, and there is no API to change the visibility. Users cannot install the
+      # release until the packages are made public in the package settings.
+      - name: Check that the image and the chart are public
+        run: |
+          for reference in "${IMAGE}:${VERSION}" "${CHART_REPOSITORY#oci://}/${CHART}:${VERSION}"; do
+            if ! skopeo inspect --raw --no-creds "docker://${reference}" > /dev/null 2>&1; then
+              message="${reference} cannot be pulled without login: make the package public in its package settings"
+              echo "::warning::${message}"
+              echo "* ${message}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
