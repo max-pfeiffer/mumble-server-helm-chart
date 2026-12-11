@@ -4,10 +4,19 @@ name: Release
 # release) and CHANGELOG.md. Merging it creates the tag mumble-server-<version> and the GitHub release. The jobs
 # below then publish the channel provisioner image and the Helm chart as OCI artifacts on GHCR, both signed with
 # cosign (keyless). They run in this workflow, because tags created by release-please don't trigger workflows here.
+#
+# If publishing failed (e.g. the Sigstore transparency log was unavailable), run this workflow manually on main
+# with the version of the release: it publishes and signs what is missing, published tags are never overwritten.
 on:
   push:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of an existing release (1.2.0 or later) to publish again, e.g. 1.2.0
+        required: true
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}
@@ -27,14 +36,17 @@ jobs:
     # release-please authenticates with a GitHub App token, not GITHUB_TOKEN
     permissions: {}
     runs-on: ubuntu-24.04
+    # The certificate identity of the signatures is the workflow on main, see the README
+    if: github.ref == 'refs/heads/main'
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-      version: ${{ steps.release.outputs.version }}
+      release_created: ${{ steps.release.outputs.release_created || steps.dispatch.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name || steps.dispatch.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version || steps.dispatch.outputs.version }}
     steps:
       # A token other than GITHUB_TOKEN is needed so the CI checks run on the release PR (PRs opened with
       # GITHUB_TOKEN don't trigger workflows)
       - name: Mint GitHub App token
+        if: github.event_name == 'push'
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -44,12 +56,39 @@ jobs:
           permission-pull-requests: write
 
       - name: Run release-please
+        if: github.event_name == 'push'
         id: release
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         with:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+      - name: Use the release of the manual run
+        if: github.event_name == 'workflow_dispatch'
+        id: dispatch
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid version ${VERSION}, expected e.g. 1.2.0"
+            exit 1
+          fi
+          # Releases before 1.2.0 were published by the previous workflow to GitHub Pages, without signatures
+          if ! printf '%s\n' 1.2.0 "$VERSION" | sort --version-sort --check=quiet; then
+            echo "::error::Only releases from 1.2.0 on are published by this workflow"
+            exit 1
+          fi
+          tag="${CHART}-${VERSION}"
+          if [[ -z "$(git ls-remote --tags "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "refs/tags/${tag}")" ]]; then
+            echo "::error::Tag ${tag} does not exist"
+            exit 1
+          fi
+          {
+            echo "release_created=true"
+            echo "tag_name=${tag}"
+            echo "version=${VERSION}"
+          } >> "$GITHUB_OUTPUT"
 
   # The chart references the channel provisioner image with its chart version as tag, so the image is published
   # before the chart
@@ -64,15 +103,22 @@ jobs:
     env:
       VERSION: ${{ needs.release-please.outputs.version }}
     steps:
-      - name: Checkout
+      # The scripts of this workflow's commit, so a manual run for an older release uses the current scripts
+      - name: Checkout the workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout the release
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
+          path: release
           persist-credentials: false
 
       - name: Check that the chart version matches the release
         run: |
-          chart_version="$(yq '.version' "charts/${CHART}/Chart.yaml")"
+          chart_version="$(yq '.version' "release/charts/${CHART}/Chart.yaml")"
           if [[ "$chart_version" != "$VERSION" ]]; then
             echo "::error file=charts/${CHART}/Chart.yaml::Chart version is ${chart_version}, expected ${VERSION}"
             exit 1
@@ -102,22 +148,19 @@ jobs:
       - name: Build and push the image
         if: steps.image.outputs.exists == 'false'
         run: |
-          make image-build-multiarch TAG="$VERSION"
-          podman manifest push --all --digestfile "${RUNNER_TEMP}/image-digest" \
-            "${IMAGE}:${VERSION}" "docker://${IMAGE}:${VERSION}"
-          echo "Pushed ${IMAGE}:${VERSION}@$(cat "${RUNNER_TEMP}/image-digest")"
+          make -C release image-build-multiarch TAG="$VERSION"
+          podman manifest push --all "${IMAGE}:${VERSION}" "docker://${IMAGE}:${VERSION}"
 
       - name: Install cosign
-        if: steps.image.outputs.exists == 'false'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
+      # Also if the image existed, so a re-run signs an image whose signing failed before
       - name: Sign the image
-        if: steps.image.outputs.exists == 'false'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
-          cosign sign --yes "${IMAGE}@$(cat "${RUNNER_TEMP}/image-digest")"
+          .github/scripts/cosign-sign.sh "${IMAGE}:${VERSION}"
 
   chart:
     # After the image, so a published chart never references a missing image
@@ -130,10 +173,16 @@ jobs:
     env:
       VERSION: ${{ needs.release-please.outputs.version }}
     steps:
-      - name: Checkout
+      - name: Checkout the workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout the release
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
+          path: release
           persist-credentials: false
 
       - name: Log in to GitHub Container Registry
@@ -160,24 +209,20 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -o pipefail
           helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
-          helm package "charts/${CHART}" --destination "${RUNNER_TEMP}/dist"
-          helm push "${RUNNER_TEMP}/dist/${CHART}-${VERSION}.tgz" "$CHART_REPOSITORY" 2>&1 | tee "${RUNNER_TEMP}/push.log"
-          sed -n 's/^Digest: //p' "${RUNNER_TEMP}/push.log" > "${RUNNER_TEMP}/chart-digest"
-          test -s "${RUNNER_TEMP}/chart-digest"
+          helm package "release/charts/${CHART}" --destination "${RUNNER_TEMP}/dist"
+          helm push "${RUNNER_TEMP}/dist/${CHART}-${VERSION}.tgz" "$CHART_REPOSITORY"
 
       - name: Install cosign
-        if: steps.chart.outputs.exists == 'false'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
+      # Also if the chart existed, so a re-run signs a chart whose signing failed before
       - name: Sign the chart
-        if: steps.chart.outputs.exists == 'false'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
-          cosign sign --yes "${CHART_REPOSITORY#oci://}/${CHART}@$(cat "${RUNNER_TEMP}/chart-digest")"
+          .github/scripts/cosign-sign.sh "${CHART_REPOSITORY#oci://}/${CHART}:${VERSION}"
 
       # GHCR creates new packages as private, and there is no API to change the visibility. Users cannot install the
       # release until the packages are made public in the package settings.
