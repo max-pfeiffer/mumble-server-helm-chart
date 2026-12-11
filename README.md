@@ -2,28 +2,37 @@
 [![Release Helm Charts](https://github.com/max-pfeiffer/mumble-server-helm-chart/actions/workflows/helm-release.yaml/badge.svg)](https://github.com/max-pfeiffer/mumble-server-helm-chart/actions/workflows/helm-release.yaml)
 
 # Mumble Server Helm Chart
-Helm chart for [Mumble server](https://www.mumble.info/).
+Helm chart for [Mumble server](https://www.mumble.info/). Mumble runs as a StatefulSet with one replica, as it
+does not scale horizontally, with SQLite (default) or PostgreSQL as database.
 
-This Helm chart runs [Mumble server](https://www.mumble.info/) as Statefulset with SQLite database.
-As this application does not seem to scale horizontally.  
+Requirements: Kubernetes 1.27 or later (1.29 or later with `channels.tree`), Helm 3.
 
 ## Installation
-The installation is done as follows:
 ```shell
 $ helm repo add mumble-server https://max-pfeiffer.github.io/mumble-server-helm-chart
-$ helm install mumble-server mumble-server/mumble-server --values your_values.yaml --namespace yournamespace 
+$ helm install mumble-server mumble-server/mumble-server --values your_values.yaml --namespace yournamespace
 ```
+Clients connect through the Service `<fullname>-0` on port 64738, TCP and UDP (voice). It is a `LoadBalancer`
+by default, with `externalTrafficPolicy: Local` to keep client IPs for IP bans; set `service.type` and
+`service.externalTrafficPolicy` to change this. The installation notes (`helm get notes <release-name>`) show the
+server address and how to get the SuperUser password, which is generated if `config.superUserPassword` is empty.
+
+`helm uninstall` keeps the data volume (see `persistence.retentionPolicy`).
 
 ## Configuration
 See the [chart README](charts/mumble-server/README.md) for all options. Any setting from
 [mumble-server.ini](https://github.com/mumble-voip/mumble/blob/master/auxiliary_files/mumble-server.ini)
 which has no dedicated value can be set with `extraEnv`, using the environment variable
-`MUMBLE_CONFIG_<SETTING>`:
+`MUMBLE_CONFIG_<SETTING>`. Settings which the chart sets itself are rejected with an error naming the variable.
 ```yaml
 extraEnv:
   - name: MUMBLE_CONFIG_TIMEOUT
     value: "30"
 ```
+
+## Backup
+Users, channels, ACLs and the server certificate are stored in the database: the SQLite file
+`/data/mumble-server.sqlite` on the data volume (e.g. back it up with volume snapshots), or the PostgreSQL database.
 
 ## Channels
 Mumble stores channels in its database, they cannot be set in `mumble-server.ini`. Usually they are created in
@@ -46,32 +55,26 @@ channels:
     - name: AFK
       position: 100
 ```
-A sidecar container (`channel-provisioner`) creates these channels through the
-[Ice interface](https://www.mumble.info/documentation/mumble-server/scripting/ice/) of the Mumble server. Ice is
-only enabled on `127.0.0.1` inside the pod. Since `kubectl port-forward` can reach it, too, reading and writing
-require a secret (`icesecretread`, `icesecretwrite`). An init container (`ice-secret`) generates a random secret for
-each pod, which is only stored in memory in the pod (volume `ice-secret`), so there is no Kubernetes Secret to manage
-and nothing changes between renders with `helm template` or GitOps tools. The sidecar:
-* Creates missing channels, matched by name and parent channel. Channels are never deleted: channels created in the
-  client are kept, and channels removed from `channels.tree` stay on the server. Delete them in the client.
-* Updates `description` and `position` of existing channels only if they are set in `channels.tree`, otherwise
-  changes made in the client are kept.
-* Sets `default: true` as `defaultchannel` of the server. If no channel is marked as default anymore, the setting
-  stays. It cannot be combined with `MUMBLE_CONFIG_DEFAULTCHANNEL` in `extraEnv`.
-* Applies the configuration when the Mumble server starts and when `channels.tree` changes, without restarting the
-  pod. Kubernetes updates the mounted ConfigMap up to about two minutes after `helm upgrade`.
-* Keeps going if Mumble rejects a channel (e.g. because of `channelnestinglimit`): the error is logged, the
-  channel and its sub-channels are skipped and the other channels are applied. Rejected channels are retried when
-  `channels.tree` changes or the Mumble server restarts.
-* Logs created and updated channels and errors, see `kubectl logs <pod> -c channel-provisioner`. To list the
-  channels on the server: `kubectl exec <pod> -c channel-provisioner -- python3 /app/provision_channels.py --list`.
+A [native sidecar container](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/)
+(`channel-provisioner`) creates them through the
+[Ice interface](https://www.mumble.info/documentation/mumble-server/scripting/ice/) of the Mumble server, which is
+only enabled on localhost inside the pod and protected by a random secret generated for each pod. The sidecar:
+* Creates missing channels, matched by name and parent channel. It never deletes channels: channels created in the
+  client are kept, and channels removed from `channels.tree` stay on the server until you delete them in the client.
+* Sets `description` and `position` only if they are set in `channels.tree`, otherwise changes made in the client
+  are kept.
+* Makes the channel with `default: true` the `defaultchannel` of the server. Don't also set
+  `MUMBLE_CONFIG_DEFAULTCHANNEL` in `extraEnv`.
+* Applies changes of `channels.tree` without restarting the pod, up to about two minutes after `helm upgrade`
+  (until Kubernetes updates the mounted ConfigMap).
+* Logs and skips channels which Mumble rejects (e.g. because of `channelnestinglimit`) and applies the others.
 
-The sidecar is a [native sidecar container](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/),
-which needs Kubernetes 1.29 or later. The pod does not wait for the channels to become ready: clients can connect
-while the channels are created, and errors of the sidecar don't affect the Mumble server once it runs. But
-Kubernetes starts the sidecar before the Mumble server container, so the Mumble server does not start if the image
-`ghcr.io/max-pfeiffer/mumble-server-channel-provisioner` cannot be pulled. Mirror it to your own registry
-(`channels.provisioner.image.repository`) if ghcr.io availability is a concern.
+Logs: `kubectl logs <pod> -c channel-provisioner`. Channels on the server:
+`kubectl exec <pod> -c channel-provisioner -- python3 /app/provision_channels.py --list`.
+
+Clients can connect while the channels are created, and errors of the sidecar don't affect the Mumble server. But
+the Mumble server does not start if the image `ghcr.io/max-pfeiffer/mumble-server-channel-provisioner` cannot be
+pulled; mirror it to your own registry (`channels.provisioner.image.repository`) if that is a concern.
 
 ACLs and groups are not configured by the chart, set them in the client.
 
@@ -169,10 +172,11 @@ a StatefulSet which never became ready, even after a rollback (see
 [forced rollback](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#forced-rollback)).
 
 ### To 1.1.0
-No manual steps when upgrading from 1.0.0. The Ice interface of the Mumble server is now disabled unless channels
-are configured in `channels.tree`. The Mumble Docker image enabled it on `127.0.0.1` without a secret, which anyone
-who can use `kubectl port-forward` on the pod could reach. If you use Ice yourself, enable it again with
-`MUMBLE_CONFIG_ICE` in `extraEnv` (and set `MUMBLE_CONFIG_ICESECRETWRITE`).
+No manual steps when upgrading from 1.0.0. The Ice interface of the Mumble server is now disabled unless
+`channels.tree` is set: the Mumble Docker image enabled it on localhost without a secret, reachable with
+`kubectl port-forward`. To use Ice yourself (only possible without `channels.tree`), set `MUMBLE_CONFIG_ICE`,
+`MUMBLE_CONFIG_ICESECRETREAD` and `MUMBLE_CONFIG_ICESECRETWRITE` in `extraEnv`; without the read secret, anyone
+reaching Ice can read users, IP addresses and the configuration.
 
 ### To 1.0.0
 No breaking changes and no manual steps when upgrading from 0.3.0. When upgrading from an older version, read
@@ -232,7 +236,7 @@ This release contains breaking changes:
 Set up once:
 ```shell
 $ brew install helm-docs
-$ helm plugin install https://github.com/helm-unittest/helm-unittest --verify=false   # Helm 3: omit --verify=false
+$ helm plugin install https://github.com/helm-unittest/helm-unittest   # Helm 4: add --verify=false
 ```
 Before opening a pull request:
 ```shell
@@ -256,17 +260,15 @@ $ make image-scan              # fails on fixable HIGH or CRITICAL vulnerabiliti
 $ make image-build-multiarch   # builds the published platforms (linux/amd64, linux/arm64) as manifest list
 $ make image-update-base       # pins the base image in the Containerfile to the current digest of its tag
 ```
-The end-to-end test uses the Mumble server image of the chart's `appVersion`. CI runs `image-test`, `image-e2e` and
-`image-scan` on pull requests which change the chart, the image or the `Makefile`, and tests the chart with the
-image on kind. The release workflow publishes the image with the chart version as tag before releasing the chart, so
-a change in `images/channel-provisioner/` or the `Makefile` requires a new chart version, which CI checks. When updating `appVersion`
-to a new Mumble version, update `MumbleServer.ice` from the
-[Mumble repository](https://github.com/mumble-voip/mumble/blob/master/src/murmur/MumbleServer.ice) as well.
+The release workflow publishes the image with the chart version as tag, and never overwrites a tag. So a change in
+`images/channel-provisioner/` or the `Makefile` requires a new chart version, which CI checks. CI also runs the
+image targets above and installs the chart with the image on kind.
 
-Security updates: the base image is pinned by digest, and the build installs the Debian security updates available
-at build time. Published images are not rebuilt, the workflow `image-scan.yaml` scans the image of the current
-chart version weekly. When it fails, or `image-scan` fails in a pull request, run `make image-update-base` and
-release a new chart version.
+When updating `appVersion`, copy `MumbleServer.ice` from the same Mumble version, e.g.
+[v1.5.939](https://github.com/mumble-voip/mumble/blob/v1.5.939/src/murmur/MumbleServer.ice).
+
+Published images are not rebuilt. The workflow `image-scan.yaml` scans the image of the current chart version
+weekly; when it or `image-scan` fails, run `make image-update-base` and release a new chart version.
 
 To try a locally built image in a cluster, push it to a registry the cluster can pull from and set
 `channels.provisioner.image.repository` and `channels.provisioner.image.tag`.
