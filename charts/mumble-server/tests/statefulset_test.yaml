@@ -525,19 +525,19 @@ tests:
         - name: Lobby
     asserts:
       - equal:
-          path: spec.template.spec.initContainers[0].name
+          path: spec.template.spec.initContainers[1].name
           value: channel-provisioner
       - equal:
-          path: spec.template.spec.initContainers[0].restartPolicy
+          path: spec.template.spec.initContainers[1].restartPolicy
           value: Always
       - matchRegex:
-          path: spec.template.spec.initContainers[0].image
+          path: spec.template.spec.initContainers[1].image
           pattern: ^ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:\d+\.\d+\.\d+$
       - equal:
-          path: spec.template.spec.initContainers[0].securityContext.runAsUser
+          path: spec.template.spec.initContainers[1].securityContext.runAsUser
           value: 10000
       - contains:
-          path: spec.template.spec.initContainers[0].volumeMounts
+          path: spec.template.spec.initContainers[1].volumeMounts
           content:
             name: channels
             mountPath: /config
@@ -556,9 +556,62 @@ tests:
       # Changes of the channels are applied without restarting the pod
       - notExists:
           path: spec.template.metadata.annotations["checksum/channels"]
+      - contains:
+          path: spec.template.spec.initContainers[1].env
+          content:
+            name: ICE_SECRET_FILE
+            value: /run/secrets/MUMBLE_CONFIG_ICESECRETWRITE
+      - contains:
+          path: spec.template.spec.initContainers[1].volumeMounts
+          content:
+            name: ice-secret
+            mountPath: /run/secrets
+            readOnly: true
       # A failing sidecar must not make the pod not ready
       - notExists:
-          path: spec.template.spec.initContainers[0].readinessProbe
+          path: spec.template.spec.initContainers[1].readinessProbe
+
+  - it: protects Ice with a secret generated per pod
+    set:
+      channels.tree:
+        - name: Lobby
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: ice-secret
+      - notExists:
+          path: spec.template.spec.initContainers[0].restartPolicy
+      - equal:
+          path: spec.template.spec.initContainers[0].args
+          value:
+            - --init-secret
+            - /run/secrets/MUMBLE_CONFIG_ICESECRETREAD
+            - /run/secrets/MUMBLE_CONFIG_ICESECRETWRITE
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].image
+          pattern: ^ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:\d+\.\d+\.\d+$
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext.runAsUser
+          value: 10000
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          value:
+            - name: ice-secret
+              mountPath: /run/secrets
+      # Read by the entrypoint of the Mumble Docker image as icesecretread and icesecretwrite
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: ice-secret
+            mountPath: /run/secrets
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: ice-secret
+            emptyDir:
+              medium: Memory
+              sizeLimit: 1Mi
 
   - it: does not configure Ice without channels
     asserts:
@@ -567,8 +620,16 @@ tests:
           content:
             name: MUMBLE_CONFIG_ICE
             value: '"tcp -h 127.0.0.1 -p 6502"'
+      - notExists:
+          path: spec.template.spec.initContainers
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: ice-secret
+            mountPath: /run/secrets
+            readOnly: true
 
-  - it: runs the channel provisioner after the chown init container
+  - it: runs the Ice secret and channel provisioner containers after the chown init container
     set:
       initChownData.enabled: true
       channels.tree:
@@ -580,9 +641,15 @@ tests:
           value: chown-data
       - equal:
           path: spec.template.spec.initContainers[1].name
-          value: channel-provisioner
+          value: ice-secret
       - matchRegex:
           path: spec.template.spec.initContainers[1].image
+          pattern: :dev$
+      - equal:
+          path: spec.template.spec.initContainers[2].name
+          value: channel-provisioner
+      - matchRegex:
+          path: spec.template.spec.initContainers[2].image
           pattern: :dev$
 
   - it: allows the same channel name under different parents
@@ -641,6 +708,17 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: MUMBLE_CONFIG_ICE is already set by the chart
+
+  - it: rejects Ice secrets in extraEnv if channels are configured
+    set:
+      channels.tree:
+        - name: A
+      extraEnv:
+        - name: MUMBLE_CONFIG_ICE_SECRET_WRITE
+          value: mine
+    asserts:
+      - failedTemplate:
+          errorPattern: MUMBLE_CONFIG_ICE_SECRET_WRITE is already set by the chart
 
   - it: requires Kubernetes 1.29 for channels
     capabilities:

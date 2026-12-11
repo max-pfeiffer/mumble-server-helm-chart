@@ -153,7 +153,7 @@ Names of the environment variables set by the chart, which must not be set again
 {{- $names = concat $names (list "MUMBLE_CONFIG_SSL_CERT" "MUMBLE_CONFIG_SSL_KEY") }}
 {{- end }}
 {{- if include "mumble-server.channelsEnabled" . }}
-{{- $names = append $names "MUMBLE_CONFIG_ICE" }}
+{{- $names = concat $names (list "MUMBLE_CONFIG_ICE" "MUMBLE_CONFIG_ICESECRETREAD" "MUMBLE_CONFIG_ICESECRETWRITE") }}
 {{- end }}
 {{- if include "mumble-server.postgresqlEnabled" . }}
 {{- $names = concat $names (list "MUMBLE_CONFIG_DATABASE" "MUMBLE_CONFIG_DB_HOST" "MUMBLE_CONFIG_DB_PORT" "MUMBLE_CONFIG_DB_USERNAME" "MUMBLE_CONFIG_DB_PASSWORD") }}

@@ -8,12 +8,18 @@ are kept.
 
 The configuration is applied when the Mumble server becomes reachable (also after a restart of the Mumble server
 container) and whenever the configuration file changes, e.g. when Kubernetes updates the mounted ConfigMap.
+
+Usage:
+  provision_channels.py                         Apply the configuration, runs until SIGTERM
+  provision_channels.py --list                  Print the channels on the Mumble server as JSON Lines
+  provision_channels.py --init-secret FILE...   Write a random Ice secret to the files which don't exist yet
 """
 
 import hashlib
 import json
 import logging
 import os
+import secrets
 import signal
 import sys
 import threading
@@ -24,6 +30,8 @@ LOG = logging.getLogger("channel-provisioner")
 ICE_ENDPOINT = os.environ.get("ICE_ENDPOINT", "tcp -h 127.0.0.1 -p 6502")
 CONFIG_FILE = Path(os.environ.get("CONFIG_FILE", "/config/channels.json"))
 SLICE_FILE = Path(os.environ.get("SLICE_FILE", "/app/MumbleServer.ice"))
+# File containing the Ice secret of the Mumble server (icesecretwrite), optional
+ICE_SECRET_FILE = os.environ.get("ICE_SECRET_FILE", "")
 # Seconds between checks for configuration changes and restarts of the Mumble server
 CHECK_INTERVAL = float(os.environ.get("CHECK_INTERVAL", "30"))
 # Seconds between attempts while the configuration has not been applied yet, e.g. while Mumble is starting
@@ -188,6 +196,34 @@ def list_channels(server):
     return sorted(result, key=lambda c: c["path"])
 
 
+def init_secret(paths):
+    """Writes the same random secret to all files which don't exist yet and returns the secret.
+
+    The secret of an existing file is kept, e.g. after a restart of the container, so the Mumble server and the
+    provisioner keep using the same secret. Files are only readable by the owner and the group (fsGroup).
+    """
+    existing = [path for path in paths if path.exists()]
+    secret = existing[0].read_text(encoding="utf-8").strip() if existing else secrets.token_hex(32)
+    if not secret:
+        raise ValueError(f"{existing[0]} is empty")
+    for path in paths:
+        if path not in existing:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
+                file.write(secret)
+    return secret
+
+
+def read_secret():
+    """Returns the Ice secret from ICE_SECRET_FILE, or None if no secret is configured."""
+    if not ICE_SECRET_FILE:
+        return None
+    secret = Path(ICE_SECRET_FILE).read_text(encoding="utf-8").strip()
+    if not secret:
+        raise ValueError(f"{ICE_SECRET_FILE} is empty")
+    return secret
+
+
 def connect():  # pragma: no cover - needs Ice
     """Loads the Ice slice and returns the Ice and MumbleServer modules, the communicator and the Meta proxy."""
     import Ice  # pylint: disable=import-outside-toplevel
@@ -201,9 +237,10 @@ def connect():  # pragma: no cover - needs Ice
     init_data.properties.setProperty("Ice.ImplicitContext", "Shared")
     # Fail fast if the Mumble server does not respond, the loop retries
     init_data.properties.setProperty("Ice.Default.Timeout", "10000")
+    secret = read_secret()
     communicator = Ice.initialize(init_data)
-    secret = os.environ.get("ICE_SECRET")
     if secret:
+        # Sent with every call, required for reading and writing by icesecretread and icesecretwrite
         communicator.getImplicitContext().put("secret", secret)
     meta = MumbleServer.MetaPrx.uncheckedCast(communicator.stringToProxy(f"Meta:{ICE_ENDPOINT}"))
     return Ice, communicator, meta
@@ -281,11 +318,16 @@ def run(stop):  # pragma: no cover - needs a running Mumble server, tested by e2
 
 
 def main():
-    if sys.argv[1:] == ["--list"]:
+    args = sys.argv[1:]
+    if args == ["--list"]:
         print_channels()
         return
-    if sys.argv[1:]:
-        sys.exit(f"Usage: {sys.argv[0]} [--list]")
+    if args[:1] == ["--init-secret"] and args[1:]:
+        init_secret([Path(arg) for arg in args[1:]])
+        print(f"Ice secret written to {', '.join(args[1:])}")
+        return
+    if args:
+        sys.exit(f"Usage: {sys.argv[0]} [--list | --init-secret FILE...]")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     stop = threading.Event()

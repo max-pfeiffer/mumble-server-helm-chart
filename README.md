@@ -48,7 +48,10 @@ channels:
 ```
 A sidecar container (`channel-provisioner`) creates these channels through the
 [Ice interface](https://www.mumble.info/documentation/mumble-server/scripting/ice/) of the Mumble server. Ice is
-only enabled on `127.0.0.1` inside the pod, so it is not reachable from outside. The sidecar:
+only enabled on `127.0.0.1` inside the pod. Since `kubectl port-forward` can reach it, too, reading and writing
+require a secret (`icesecretread`, `icesecretwrite`). An init container (`ice-secret`) generates a random secret for
+each pod, which is only stored in memory in the pod (volume `ice-secret`), so there is no Kubernetes Secret to manage
+and nothing changes between renders with `helm template` or GitOps tools. The sidecar:
 * Creates missing channels, matched by name and parent channel. Channels are never deleted: channels created in the
   client are kept, and channels removed from `channels.tree` stay on the server. Delete them in the client.
 * Updates `description` and `position` of existing channels only if they are set in `channels.tree`, otherwise
@@ -238,7 +241,7 @@ $ make image-update-base       # pins the base image in the Containerfile to the
 The end-to-end test uses the Mumble server image of the chart's `appVersion`. CI runs `image-test`, `image-e2e` and
 `image-scan` on pull requests which change the chart, the image or the `Makefile`, and tests the chart with the
 image on kind. The release workflow publishes the image with the chart version as tag before releasing the chart, so
-a change in `images/channel-provisioner/` requires a new chart version, which CI checks. When updating `appVersion`
+a change in `images/channel-provisioner/` or the `Makefile` requires a new chart version, which CI checks. When updating `appVersion`
 to a new Mumble version, update `MumbleServer.ice` from the
 [Mumble repository](https://github.com/mumble-voip/mumble/blob/master/src/murmur/MumbleServer.ice) as well.
 

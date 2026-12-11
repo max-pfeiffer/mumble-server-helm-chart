@@ -47,12 +47,12 @@ jobs:
           done
 
       # The release workflow publishes the image with the chart version as tag and never overwrites existing tags,
-      # so a changed image needs a new chart version
+      # so a changed image needs a new chart version. The Makefile contains the build of the published image.
       - name: Check that the chart version is increased when the channel provisioner image changes
         run: |
-          if ! git diff --quiet "origin/${GITHUB_BASE_REF}...HEAD" -- images/channel-provisioner/ \
+          if ! git diff --quiet "origin/${GITHUB_BASE_REF}...HEAD" -- images/channel-provisioner/ Makefile \
             && ! grep -q '^+version:' < <(git diff "origin/${GITHUB_BASE_REF}...HEAD" -- charts/mumble-server/Chart.yaml); then
-            echo "::error file=charts/mumble-server/Chart.yaml::images/channel-provisioner/ was changed, increase the chart version (the image tag)"
+            echo "::error file=charts/mumble-server/Chart.yaml::images/channel-provisioner/ or the Makefile was changed, increase the chart version (the image tag)"
             exit 1
           fi
 
@@ -85,8 +85,8 @@ jobs:
             exit 1
           fi
 
-      # "changed": the chart changed (includes a changed image, which requires a new chart version, see above).
-      # "image": the image or its build changed, e.g. only the Makefile.
+      # "changed": the chart changed (includes a changed image or Makefile, which require a new chart version, see
+      # above). "image": the image or its build changed, also covers images/ outside the channel provisioner.
       - name: List changed charts
         id: list-changed
         run: |

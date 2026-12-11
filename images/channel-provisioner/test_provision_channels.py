@@ -1,10 +1,16 @@
 """Unit tests for provision_channels.py, run with: make image-test"""
 
 import json
+import os
+import stat
+import tempfile
 import unittest
 from dataclasses import dataclass, field
+from pathlib import Path
+from unittest import mock
 
-from provision_channels import ConfigError, list_channels, parse_config, reconcile, validate
+import provision_channels
+from provision_channels import ConfigError, init_secret, list_channels, parse_config, read_secret, reconcile, validate
 
 
 @dataclass
@@ -184,6 +190,43 @@ class ValidateTest(unittest.TestCase):
         self.assertEqual(parse_config(json.dumps({"channels": [{"name": "A"}]})), [{"name": "A"}])
         with self.assertRaisesRegex(ConfigError, "invalid JSON"):
             parse_config("{")
+
+
+class SecretTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def test_writes_the_same_secret_to_all_files(self):
+        read, write = self.dir / "read", self.dir / "write"
+        secret = init_secret([read, write])
+        self.assertEqual(len(secret), 64)
+        self.assertEqual(read.read_text(encoding="utf-8"), secret)
+        self.assertEqual(write.read_text(encoding="utf-8"), secret)
+        # Not writable by the group, no access for others
+        self.assertEqual(stat.S_IMODE(os.stat(write).st_mode) & 0o037, 0)
+
+    def test_keeps_an_existing_secret(self):
+        read, write = self.dir / "read", self.dir / "write"
+        write.write_text("existing\n", encoding="utf-8")
+        self.assertEqual(init_secret([read, write]), "existing")
+        self.assertEqual(read.read_text(encoding="utf-8"), "existing")
+        self.assertEqual(write.read_text(encoding="utf-8"), "existing\n")
+
+    def test_generates_a_new_secret_per_call(self):
+        self.assertNotEqual(init_secret([self.dir / "a"]), init_secret([self.dir / "b"]))
+
+    def test_read_secret(self):
+        path = self.dir / "secret"
+        path.write_text("s3cret\n", encoding="utf-8")
+        with mock.patch.object(provision_channels, "ICE_SECRET_FILE", str(path)):
+            self.assertEqual(read_secret(), "s3cret")
+        with mock.patch.object(provision_channels, "ICE_SECRET_FILE", ""):
+            self.assertIsNone(read_secret())
+        path.write_text("", encoding="utf-8")
+        with mock.patch.object(provision_channels, "ICE_SECRET_FILE", str(path)), self.assertRaises(ValueError):
+            read_secret()
 
 
 if __name__ == "__main__":

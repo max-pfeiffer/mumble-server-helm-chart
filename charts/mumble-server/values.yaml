@@ -208,8 +208,9 @@ initChownData:
 
 # Channels are stored in the database of the Mumble server and are usually created in the Mumble client. Channels
 # listed in `channels.tree` are created by a sidecar container through the Ice interface of the Mumble server,
-# which is only reachable inside the pod (127.0.0.1:6502). Channels are only created, never deleted: channels
-# created in the client are kept, and channels removed from `channels.tree` stay on the server.
+# which listens on 127.0.0.1:6502 inside the pod and is protected by a random secret generated for each pod.
+# Channels are only created, never deleted: channels created in the client are kept, and channels removed from
+# `channels.tree` stay on the server.
 # The sidecar applies the configuration when the Mumble server starts and when `channels.tree` changes, without
 # restarting the pod (Kubernetes updates the mounted ConfigMap up to about two minutes later).
 # Needs Kubernetes 1.29 or later (native sidecar containers).

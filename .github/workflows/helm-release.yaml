@@ -6,8 +6,9 @@ on:
       - main
     paths:
       - charts/**
-      # A change of the image requires a new chart version, checked by the lint workflow
+      # A change of the image or its build requires a new chart version, checked by the lint workflow
       - images/**
+      - Makefile
 
 concurrency:
   group: ${{ github.workflow }}

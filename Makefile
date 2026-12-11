@@ -11,6 +11,8 @@
 #   make test                    image-test, image-e2e and image-scan
 #
 # Variables: IMAGE, TAG (default: dev), PLATFORMS
+#
+# Bind mounts use the "z" option, which relabels them for SELinux (e.g. Fedora, RHEL) and is ignored elsewhere.
 
 IMAGE ?= ghcr.io/max-pfeiffer/mumble-server-channel-provisioner
 TAG ?= dev
@@ -33,7 +35,7 @@ image-build:
 
 # The tests are not part of the image, they are mounted to run them with the Python and Ice version of the image
 image-test: image-build
-	podman run --rm --volume $(CURDIR)/$(CONTEXT):/src:ro --workdir /src --entrypoint python3 \
+	podman run --rm --volume $(CURDIR)/$(CONTEXT):/src:ro,z --workdir /src --entrypoint python3 \
 		$(IMAGE):$(TAG) -m unittest discover -v -s /src
 
 image-e2e: image-build
@@ -44,7 +46,7 @@ image-e2e: image-build
 image-scan: image-build
 	mkdir -p $(BUILD_DIR)
 	podman save --format docker-archive --output $(BUILD_DIR)/channel-provisioner.tar $(IMAGE):$(TAG)
-	podman run --rm --volume $(BUILD_DIR)/channel-provisioner.tar:/image.tar:ro \
+	podman run --rm --volume $(BUILD_DIR)/channel-provisioner.tar:/image.tar:ro,z \
 		--volume mumble-server-helm-chart-trivy-cache:/cache $(TRIVY_IMAGE) \
 		image $(TRIVY_ARGS) --input /image.tar
 	rm -f $(BUILD_DIR)/channel-provisioner.tar
