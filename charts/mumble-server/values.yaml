@@ -206,6 +206,46 @@ initChownData:
   # -- Resources for the init container
   resources: {}
 
+# Channels are stored in the database of the Mumble server and are usually created in the Mumble client. Channels
+# listed in `channels.tree` are created by a sidecar container through the Ice interface of the Mumble server,
+# which is only reachable inside the pod (127.0.0.1:6502). Channels are only created, never deleted: channels
+# created in the client are kept, and channels removed from `channels.tree` stay on the server.
+# The sidecar applies the configuration when the Mumble server starts and when `channels.tree` changes, without
+# restarting the pod (Kubernetes updates the mounted ConfigMap up to about two minutes later).
+# Needs Kubernetes 1.29 or later (native sidecar containers).
+channels:
+  # -- Channels to create below the root channel. Each channel has a `name` (unique among its siblings) and
+  # optionally a `description` (HTML, shown in the client), a `position` (integer, the client sorts channels by
+  # position and then by name), `default: true` (users join this channel when they connect for the first time,
+  # at most one channel, see `defaultchannel` in mumble-server.ini) and `children` (sub-channels).
+  # The description and position are only updated if they are set, otherwise changes made in the client are kept.
+  tree: []
+    # - name: Lobby
+    #   description: "Welcome! Please be nice."
+    #   position: 0
+    #   default: true
+    # - name: Gaming
+    #   position: 10
+    #   children:
+    #     - name: Team A
+    #     - name: Team B
+    # - name: AFK
+    #   position: 100
+  provisioner:
+    image:
+      # -- Image of the sidecar container which creates the channels
+      repository: ghcr.io/max-pfeiffer/mumble-server-channel-provisioner
+      # -- Image tag
+      # @default -- `.Chart.Version`
+      tag: ""
+      # -- Image pull policy
+      pullPolicy: IfNotPresent
+    # -- Resources for the sidecar container
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+
 # -- Node selector for the pod
 nodeSelector: {}
 

@@ -25,3 +25,5 @@
 ci/
 tests/
 *.gotmpl
+# Source of the channel provisioner image, published separately
+channel-provisioner/

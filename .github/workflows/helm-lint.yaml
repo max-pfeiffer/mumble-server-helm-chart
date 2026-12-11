@@ -75,6 +75,7 @@ jobs:
             exit 1
           fi
 
+      # Includes changes of the channel provisioner image in charts/mumble-server/channel-provisioner/
       - name: List changed charts
         id: list-changed
         run: |
@@ -82,11 +83,65 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # Builds the image with podman (preinstalled on the runner) as "ci" tag, which ci/features-values.yaml uses.
+      # Only for changed charts, the end-to-end test pulls the Mumble server image from Docker Hub.
+      - name: Test channel provisioner image
+        if: steps.list-changed.outputs.changed == 'true'
+        run: make image-test image-e2e image-scan TAG=ci
+
       - name: Create kind cluster
         if: steps.list-changed.outputs.changed == 'true'
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
 
-      # Installs the chart once per values file in charts/*/ci/ and waits until all resources are ready
+      # Used by ci/features-values.yaml (tag "ci", pullPolicy "Never"), so the chart is tested with the image
+      # built from this commit, before it is published by the release workflow
+      - name: Load channel provisioner image into kind
+        if: steps.list-changed.outputs.changed == 'true'
+        run: |
+          podman save --format docker-archive --output "${RUNNER_TEMP}/channel-provisioner.tar" \
+            ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:ci
+          kind load image-archive --name chart-testing "${RUNNER_TEMP}/channel-provisioner.tar"
+
+      # Installs the chart once per values file in charts/*/ci/ and waits until all resources are ready.
+      # The releases are kept for the next step, the kind cluster is deleted after the job anyway.
       - name: Install chart
         if: steps.list-changed.outputs.changed == 'true'
-        run: ct install --config ct.yaml
+        run: ct install --config ct.yaml --skip-clean-up
+
+      # The pod does not wait for the channels to become ready, so the channels may be created shortly after
+      # ct install finished
+      - name: Check that the channels were created
+        if: steps.list-changed.outputs.changed == 'true'
+        run: |
+          pods="$(kubectl get pods --all-namespaces -l app.kubernetes.io/name=mumble-server -o json \
+            | jq -r '.items[] | select(any(.spec.initContainers[]?; .name == "channel-provisioner"))
+              | "\(.metadata.namespace)/\(.metadata.name)"')"
+          if [[ -z "$pods" ]]; then
+            echo "::error::No pod with channel provisioner found, check charts/mumble-server/ci/features-values.yaml"
+            exit 1
+          fi
+          for pod in $pods; do
+            for attempt in $(seq 60); do
+              logs="$(kubectl logs --namespace "${pod%%/*}" "${pod#*/}" --container channel-provisioner)"
+              grep -q "Channel configuration applied" <<< "$logs" && break
+              sleep 2
+            done
+            echo "$logs"
+            if grep -q ERROR <<< "$logs" || ! grep -q "Channel configuration applied" <<< "$logs" \
+              || ! grep -q "Created channel /Gaming/Team B" <<< "$logs"; then
+              echo "::error::The channel provisioner in ${pod} did not create the channels"
+              exit 1
+            fi
+          done
+
+      - name: Show cluster state on failure
+        if: failure() && steps.list-changed.outputs.changed == 'true'
+        run: |
+          kubectl get pods,services,configmaps,events --all-namespaces -o wide || true
+          for pod in $(kubectl get pods --all-namespaces -l app.kubernetes.io/name=mumble-server \
+            -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}'); do
+            echo "::group::${pod}"
+            kubectl describe pod --namespace "${pod%%/*}" "${pod#*/}" || true
+            kubectl logs --namespace "${pod%%/*}" "${pod#*/}" --all-containers --prefix || true
+            echo "::endgroup::"
+          done

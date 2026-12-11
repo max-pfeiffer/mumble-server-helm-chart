@@ -2,6 +2,7 @@
 {{- $secretName := include "mumble-server.secretName" . }}
 {{- $tlsEnabled := include "mumble-server.tlsEnabled" . }}
 {{- $postgresql := include "mumble-server.postgresqlEnabled" . }}
+{{- $channels := include "mumble-server.channelsEnabled" . }}
 {{- $reloadSecrets := list }}
 {{- $reloadConfigMaps := list }}
 {{- if .Values.reloader.enabled }}
@@ -79,8 +80,9 @@ spec:
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- if .Values.initChownData.enabled }}
+      {{- if or .Values.initChownData.enabled $channels }}
       initContainers:
+        {{- if .Values.initChownData.enabled }}
         - name: chown-data
           image: "{{ .Values.initChownData.image.repository }}:{{ .Values.initChownData.image.tag }}"
           imagePullPolicy: {{ .Values.initChownData.image.pullPolicy }}
@@ -104,6 +106,36 @@ spec:
           volumeMounts:
             - name: data
               mountPath: "/data"
+        {{- end }}
+        {{- if $channels }}
+        {{- /* Native sidecar container: starts before and runs alongside the Mumble server container */}}
+        - name: channel-provisioner
+          image: "{{ .Values.channels.provisioner.image.repository }}:{{ .Values.channels.provisioner.image.tag | default .Chart.Version }}"
+          imagePullPolicy: {{ .Values.channels.provisioner.image.pullPolicy }}
+          restartPolicy: Always
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: ICE_ENDPOINT
+              value: "tcp -h 127.0.0.1 -p 6502"
+            - name: CONFIG_FILE
+              value: "/config/channels.json"
+          {{- /*
+          No readiness probe on purpose: the readiness of a sidecar container counts for the pod, a failing probe
+          would remove the Mumble server from the Service endpoints and disconnect all users.
+          */}}
+          {{- with .Values.channels.provisioner.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            # No subPath, Kubernetes only updates ConfigMaps mounted as directory
+            - name: channels
+              mountPath: "/config"
+              readOnly: true
+        {{- end }}
       {{- end }}
       containers:
         - name: {{ .Chart.Name }}
@@ -196,6 +228,11 @@ spec:
               value: {{ .Values.config.verboseLogging | quote }}
             - name: MUMBLE_CHOWN_DATA
               value: "false"
+            {{- if $channels }}
+            {{- /* Ice interface for the channel provisioner sidecar, only reachable inside the pod */}}
+            - name: MUMBLE_CONFIG_ICE
+              value: '"tcp -h 127.0.0.1 -p 6502"'
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -230,7 +267,7 @@ spec:
             {{- with .Values.volumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-      {{- if or $tlsEnabled (not .Values.persistence.enabled) .Values.persistence.existingClaim .Values.volumes }}
+      {{- if or $tlsEnabled (not .Values.persistence.enabled) .Values.persistence.existingClaim .Values.volumes $channels }}
       volumes:
         {{- if $tlsEnabled }}
         - name: tls-certificate
@@ -244,6 +281,11 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: {{ .Values.persistence.existingClaim }}
+        {{- end }}
+        {{- if $channels }}
+        - name: channels
+          configMap:
+            name: {{ include "mumble-server.fullname" . }}-channels
         {{- end }}
         {{- with .Values.volumes }}
         {{- toYaml . | nindent 8 }}

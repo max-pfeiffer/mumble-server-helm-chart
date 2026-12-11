@@ -45,3 +45,40 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: values don't meet the specifications
+
+  - it: rejects a channel without name
+    set:
+      channels.tree:
+        - description: no name
+    asserts:
+      - failedTemplate:
+          errorPattern: values don't meet the specifications
+
+  - it: rejects unknown channel keys in nested channels
+    set:
+      channels.tree:
+        - name: A
+          children:
+            - name: B
+              temporary: true
+    asserts:
+      - failedTemplate:
+          errorPattern: values don't meet the specifications
+
+  - it: rejects a channel position outside the 32-bit range
+    set:
+      channels.tree:
+        - name: A
+          position: 2147483648
+    asserts:
+      - failedTemplate:
+          errorPattern: values don't meet the specifications
+
+  - it: rejects a channel position given as string
+    set:
+      channels.tree:
+        - name: A
+          position: "1"
+    asserts:
+      - failedTemplate:
+          errorPattern: values don't meet the specifications

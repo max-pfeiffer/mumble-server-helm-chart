@@ -1,0 +1,11 @@
+{{- if include "mumble-server.channelsEnabled" . }}
+{{- /* Read by the channel provisioner sidecar, which applies changes without restarting the pod */}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mumble-server.fullname" . }}-channels
+  labels:
+    {{- include "mumble-server.labels" . | nindent 4 }}
+data:
+  channels.json: {{ dict "channels" .Values.channels.tree | toJson | quote }}
+{{- end }}

@@ -518,3 +518,137 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: MUMBLE_CONFIG_DBHOST is already set by the chart
+
+  - it: adds the channel provisioner sidecar if channels are configured
+    set:
+      channels.tree:
+        - name: Lobby
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: channel-provisioner
+      - equal:
+          path: spec.template.spec.initContainers[0].restartPolicy
+          value: Always
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].image
+          pattern: ^ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:\d+\.\d+\.\d+$
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext.runAsUser
+          value: 10000
+      - contains:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          content:
+            name: channels
+            mountPath: /config
+            readOnly: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_ICE
+            value: '"tcp -h 127.0.0.1 -p 6502"'
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: channels
+            configMap:
+              name: test-mumble-server-channels
+      # Changes of the channels are applied without restarting the pod
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/channels"]
+      # A failing sidecar must not make the pod not ready
+      - notExists:
+          path: spec.template.spec.initContainers[0].readinessProbe
+
+  - it: does not configure Ice without channels
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MUMBLE_CONFIG_ICE
+            value: '"tcp -h 127.0.0.1 -p 6502"'
+
+  - it: runs the channel provisioner after the chown init container
+    set:
+      initChownData.enabled: true
+      channels.tree:
+        - name: Lobby
+      channels.provisioner.image.tag: dev
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: chown-data
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: channel-provisioner
+      - matchRegex:
+          path: spec.template.spec.initContainers[1].image
+          pattern: :dev$
+
+  - it: allows the same channel name under different parents
+    set:
+      channels.tree:
+        - name: A
+          children:
+            - name: B
+        - name: B
+    asserts:
+      - isKind:
+          of: StatefulSet
+
+  - it: rejects duplicate channel names in the same parent
+    set:
+      channels.tree:
+        - name: A
+          children:
+            - name: B
+            - name: B
+    asserts:
+      - failedTemplate:
+          errorPattern: channel /A/B is defined more than once
+
+  - it: rejects more than one default channel
+    set:
+      channels.tree:
+        - name: A
+          default: true
+          children:
+            - name: B
+              default: true
+    asserts:
+      - failedTemplate:
+          errorPattern: only one channel can be the default channel
+
+  - it: rejects a default channel in extraEnv if a channel is marked as default
+    set:
+      channels.tree:
+        - name: A
+          default: true
+      extraEnv:
+        - name: MUMBLE_CONFIG_DEFAULT_CHANNEL
+          value: "1"
+    asserts:
+      - failedTemplate:
+          errorPattern: MUMBLE_CONFIG_DEFAULT_CHANNEL conflicts with the default channel
+
+  - it: rejects Ice settings in extraEnv if channels are configured
+    set:
+      channels.tree:
+        - name: A
+      extraEnv:
+        - name: MUMBLE_CONFIG_ICE
+          value: tcp -p 6502
+    asserts:
+      - failedTemplate:
+          errorPattern: MUMBLE_CONFIG_ICE is already set by the chart
+
+  - it: requires Kubernetes 1.29 for channels
+    capabilities:
+      majorVersion: 1
+      minorVersion: 28
+    set:
+      channels.tree:
+        - name: A
+    asserts:
+      - failedTemplate:
+          errorPattern: needs Kubernetes 1.29 or later

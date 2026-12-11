@@ -25,6 +25,53 @@ extraEnv:
     value: "30"
 ```
 
+## Channels
+Mumble stores channels in its database, they cannot be set in `mumble-server.ini`. Usually they are created in
+the Mumble client: connect as user `SuperUser` with the SuperUser password (see the installation notes), right-click
+a channel and select "Add".
+
+Alternatively, the chart creates channels listed in `channels.tree`:
+```yaml
+channels:
+  tree:
+    - name: Lobby
+      description: "Welcome! Please be nice."
+      position: 0
+      default: true # users join this channel when connecting for the first time
+    - name: Gaming
+      position: 10
+      children:
+        - name: Team A
+        - name: Team B
+    - name: AFK
+      position: 100
+```
+A sidecar container (`channel-provisioner`) creates these channels through the
+[Ice interface](https://www.mumble.info/documentation/mumble-server/scripting/ice/) of the Mumble server. Ice is
+only enabled on `127.0.0.1` inside the pod, so it is not reachable from outside. The sidecar:
+* Creates missing channels, matched by name and parent channel. Channels are never deleted: channels created in the
+  client are kept, and channels removed from `channels.tree` stay on the server. Delete them in the client.
+* Updates `description` and `position` of existing channels only if they are set in `channels.tree`, otherwise
+  changes made in the client are kept.
+* Sets `default: true` as `defaultchannel` of the server. If no channel is marked as default anymore, the setting
+  stays. It cannot be combined with `MUMBLE_CONFIG_DEFAULTCHANNEL` in `extraEnv`.
+* Applies the configuration when the Mumble server starts and when `channels.tree` changes, without restarting the
+  pod. Kubernetes updates the mounted ConfigMap up to about two minutes after `helm upgrade`.
+* Keeps going if Mumble rejects a channel (e.g. because of `channelnestinglimit`): the error is logged, the
+  channel and its sub-channels are skipped and the other channels are applied. Rejected channels are retried when
+  `channels.tree` changes or the Mumble server restarts.
+* Logs created and updated channels and errors, see `kubectl logs <pod> -c channel-provisioner`. To list the
+  channels on the server: `kubectl exec <pod> -c channel-provisioner -- python3 /app/provision_channels.py --list`.
+
+The sidecar is a [native sidecar container](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/),
+which needs Kubernetes 1.29 or later. The pod does not wait for the channels to become ready: clients can connect
+while the channels are created, and errors of the sidecar don't affect the Mumble server once it runs. But
+Kubernetes starts the sidecar before the Mumble server container, so the Mumble server does not start if the image
+`ghcr.io/max-pfeiffer/mumble-server-channel-provisioner` cannot be pulled. Mirror it to your own registry
+(`channels.provisioner.image.repository`) if ghcr.io availability is a concern.
+
+ACLs and groups are not configured by the chart, set them in the client.
+
 ## PostgreSQL
 SQLite is the default database and is recommended by the Mumble project. Alternatively, Mumble can use an
 existing PostgreSQL database, the chart does not deploy PostgreSQL itself. The database must exist with UTF8
@@ -176,6 +223,31 @@ When increasing the chart version in `Chart.yaml`, update `charts/mumble-server/
 CI additionally runs [chart-testing](https://github.com/helm/chart-testing) and installs the chart on a kind
 cluster with each values file in `charts/mumble-server/ci/`. The tool versions used in CI are set in
 `.github/workflows/helm-lint.yaml`.
+
+### Channel Provisioner Image
+The image of the channel provisioner sidecar is built with [podman](https://podman.io/) from
+`charts/mumble-server/channel-provisioner/Containerfile`:
+```shell
+$ make image-build             # builds ghcr.io/max-pfeiffer/mumble-server-channel-provisioner:dev
+$ make image-test              # runs the unit tests inside the image
+$ make image-e2e               # runs the image with a real Mumble server in a podman pod
+$ make image-scan              # fails on fixable HIGH or CRITICAL vulnerabilities (Trivy)
+$ make image-build-multiarch   # builds the published platforms (linux/amd64, linux/arm64) as manifest list
+$ make image-update-base       # pins the base image in the Containerfile to the current digest of its tag
+```
+The end-to-end test uses the Mumble server image of the chart's `appVersion`. CI runs `image-test`, `image-e2e`
+and `image-scan` on pull requests which change the chart, and tests the chart with the image on kind. The release workflow publishes the
+image with the chart version as tag before releasing the chart, so a change of the image requires a new chart
+version. When updating `appVersion` to a new Mumble version, update `MumbleServer.ice` from the
+[Mumble repository](https://github.com/mumble-voip/mumble/blob/master/src/murmur/MumbleServer.ice) as well.
+
+Security updates: the base image is pinned by digest, and the build installs the Debian security updates available
+at build time. Published images are not rebuilt, the workflow `image-scan.yaml` scans the image of the current
+chart version weekly. When it fails, or `image-scan` fails in a pull request, run `make image-update-base` and
+release a new chart version.
+
+To try a locally built image in a cluster, push it to a registry the cluster can pull from and set
+`channels.provisioner.image.repository` and `channels.provisioner.image.tag`.
 
 ## Additional Information Sources
 * [Mumble Docker Image](https://github.com/mumble-voip/mumble-docker)

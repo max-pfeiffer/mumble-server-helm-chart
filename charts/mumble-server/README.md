@@ -1,6 +1,6 @@
 # mumble-server
 
-![Version: 1.0.0](https://img.shields.io/badge/Version-1.0.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v1.5.939](https://img.shields.io/badge/AppVersion-v1.5.939-informational?style=flat-square)
+![Version: 1.1.0](https://img.shields.io/badge/Version-1.1.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v1.5.939](https://img.shields.io/badge/AppVersion-v1.5.939-informational?style=flat-square)
 
 Mumble server, a low-latency, high quality voice chat server, running as StatefulSet with SQLite or PostgreSQL database.
 
@@ -35,6 +35,11 @@ Kubernetes: `>=1.27.0-0`
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | affinity | object | `{}` | Affinity for the pod |
+| channels.provisioner.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
+| channels.provisioner.image.repository | string | `"ghcr.io/max-pfeiffer/mumble-server-channel-provisioner"` | Image of the sidecar container which creates the channels |
+| channels.provisioner.image.tag | string | `.Chart.Version` | Image tag |
+| channels.provisioner.resources | object | `{"requests":{"cpu":"10m","memory":"32Mi"}}` | Resources for the sidecar container |
+| channels.tree | list | `[]` | Channels to create below the root channel. Each channel has a `name` (unique among its siblings) and optionally a `description` (HTML, shown in the client), a `position` (integer, the client sorts channels by position and then by name), `default: true` (users join this channel when they connect for the first time, at most one channel, see `defaultchannel` in mumble-server.ini) and `children` (sub-channels). The description and position are only updated if they are set, otherwise changes made in the client are kept. |
 | config.allowPing | string | `"true"` | Allow pinging the server to show the user count and other information in the server list |
 | config.bandwidth | string | `"558000"` | Maximum bandwidth in bits per second per user |
 | config.existingSecret | string | `""` | Name of an existing Secret containing `serverPassword`, `superUserPassword` and `registerPassword`. If this is set, the passwords in values.yaml are ignored. The keys `serverPassword` (may be empty) and `superUserPassword` are required, `registerPassword` is optional. |

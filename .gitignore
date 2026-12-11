@@ -4,3 +4,5 @@
 # Local values files used for testing, may contain credentials
 charts/test.yaml
 *.local.yaml
+# Build output of the Makefile
+.build/

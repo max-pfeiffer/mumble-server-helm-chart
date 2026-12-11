@@ -5,6 +5,9 @@ chart-dirs:
   - charts
 # Fail if a chart was changed without increasing its version
 check-version-increment: true
+# Must stay false: charts/mumble-server/channel-provisioner/ is in .helmignore, but changes of the image have to count
+# as chart changes, so they require a new chart version (the image tag) and run the image tests in CI
+use-helmignore: false
 # The maintainer names are not GitHub user names
 validate-maintainers: false
 helm-extra-args: --timeout 300s

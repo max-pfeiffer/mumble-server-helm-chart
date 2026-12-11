@@ -15,3 +15,19 @@ persistence:
   retentionPolicy:
     whenDeleted: Delete
     whenScaled: Delete
+# Uses the image built by the lint workflow and loaded into the kind cluster
+channels:
+  tree:
+    - name: Lobby
+      description: '<b>Welcome</b> to "CI"'
+      position: 0
+      default: true
+    - name: Gaming
+      position: 10
+      children:
+        - name: Team A
+        - name: Team B
+  provisioner:
+    image:
+      tag: ci
+      pullPolicy: Never
